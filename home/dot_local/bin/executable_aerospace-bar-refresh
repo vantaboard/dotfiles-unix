@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Ask SketchyBar to re-read AeroSpace workspace placement.
+# Used after a window or workspace moves to another monitor. Not used for
+# Mod+number: that path must not call aerospace.
+set -uo pipefail
+
+export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+
+command -v sketchybar >/dev/null 2>&1 || exit 0
+exec sketchybar --trigger aerospace_bar_refresh

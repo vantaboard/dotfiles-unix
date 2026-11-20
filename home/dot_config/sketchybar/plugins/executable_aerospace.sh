@@ -1,75 +1,268 @@
 #!/usr/bin/env bash
-# Show occupied AeroSpace workspaces only on the monitor they belong to.
-# SketchyBar's display index matches NSScreen.screens (1-based). AeroSpace
-# reports that same index as monitor-appkit-nsscreen-screens-id.
+# SketchyBar workspace strip for AeroSpace.
+#
+# A workspace change passes FOCUSED_WORKSPACE and does not call aerospace.
+# Every aerospace CLI call lays out every workspace, so querying here made
+# Mod+number stack layouts. Placement is cached. A full query runs at bar
+# startup and when a window or workspace moves (aerospace_bar_refresh).
+#
+# Cache lines: workspace|display|occupied|visible
+# display is the NSScreen index AeroSpace reports, which matches SketchyBar.
+
+set -uo pipefail
+
+# GUI apps often have /usr/local/bin and not Homebrew. Tests set
+# AEROSPACE_BAR_KEEP_PATH so a mock earlier in PATH still wins.
+if [[ -z "${AEROSPACE_BAR_KEEP_PATH:-}" ]]; then
+  export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+fi
+
+# Keep this directory in sync with aerospace-workspace-changed.
+CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/aerospace-bar"
+CACHE="$CACHE_DIR/placement"
+WANTED="$CACHE_DIR/wanted"
+LOCK="$CACHE_DIR/lock"
 
 FG_DIM=0xff666666
 FG_FOCUS=0xffeeeeee
 BG_FOCUS=0xff083905
 
-# Occupied workspaces, plus any workspace actually on screen (an empty
-# focused workspace is not occupied). Two workspace queries replace
-# list-windows --all, which laid out every window.
-occupied="$(aerospace list-workspaces --monitor all --empty no \
-  --format '%{workspace}|%{monitor-appkit-nsscreen-screens-id}|%{workspace-is-focused}' 2>/dev/null || true)"
-visible="$(aerospace list-workspaces --monitor all --visible \
-  --format '%{workspace}|%{monitor-appkit-nsscreen-screens-id}|%{workspace-is-focused}' 2>/dev/null || true)"
-placement="$(printf '%s\n%s\n' "$occupied" "$visible" | awk -F'|' 'NF && !seen[$1]++')"
-focused="$(awk -F'|' '$3 == "true" { print $1; exit }' <<<"$placement")"
-
-shown() {
-  awk -F'|' -v s="$1" '$1 == s { found = 1 } END { exit !found }' <<<"$placement"
+apply_focus() {
+  local focus="$1"
+  local cache="$2"
+  awk -v FOCUS="$focus" '
+    BEGIN { FS = OFS = "|" }
+    NF < 1 || $1 == "" { next }
+    {
+      ws = $1
+      if (!(ws in seen)) order[++n] = ws
+      seen[ws] = 1
+      disp_of[ws] = $2
+      occ_of[ws] = ($3 == "1" ? 1 : 0)
+      vis_of[ws] = ($4 == "1" ? 1 : 0)
+    }
+    END {
+      if (FOCUS == "" || !(FOCUS in disp_of) || disp_of[FOCUS] == "") exit 2
+      fdisp = disp_of[FOCUS]
+      for (i = 1; i <= n; i++) {
+        ws = order[i]
+        vis = vis_of[ws]
+        if (disp_of[ws] == fdisp) vis = 0
+        if (ws == FOCUS) vis = 1
+        print ws, disp_of[ws], occ_of[ws], vis
+      }
+    }
+  ' <<<"$cache"
 }
 
-display_for() {
-  local display
-  display="$(awk -F'|' -v s="$1" '$1 == s { print $2; exit }' <<<"$placement")"
-  if [[ "$display" =~ ^[1-9][0-9]*$ ]]; then
-    printf '%s' "$display"
-  fi
+write_atomic() {
+  local dest="$1"
+  local body="$2"
+  local tmp="${dest}.$$"
+  printf '%s' "$body" >"$tmp"
+  [[ "$body" == *$'\n' ]] || printf '\n' >>"$tmp"
+  mv -f "$tmp" "$dest"
 }
 
-show_space() {
-  local sid="$1" display
-  display="$(display_for "$sid")"
-  if [[ -z "$display" ]]; then
-    hide_space "$sid"
-    return
-  fi
-  if [[ "$sid" == "$focused" ]]; then
-    sketchybar --set "space.${sid}" \
-      drawing=on \
-      display="$display" \
-      background.drawing=on \
-      background.color="$BG_FOCUS" \
-      label.color="$FG_FOCUS" \
-      label.highlight_color="$FG_FOCUS" \
-      label.padding_left=6 \
-      label.padding_right=6
-  else
-    sketchybar --set "space.${sid}" \
-      drawing=on \
-      display="$display" \
-      background.drawing=off \
-      label.color="$FG_DIM" \
-      label.highlight_color="$FG_DIM" \
-      label.padding_left=6 \
-      label.padding_right=6
-  fi
+lock() {
+  local i now mtime
+  mkdir -p "$CACHE_DIR"
+  for i in {1..50}; do
+    if mkdir "$LOCK" 2>/dev/null; then
+      return 0
+    fi
+    now=$(date +%s)
+    mtime=$(stat -c %Y "$LOCK" 2>/dev/null || stat -f %m "$LOCK" 2>/dev/null || echo "$now")
+    if ((now - mtime > 2)); then
+      rmdir "$LOCK" 2>/dev/null || true
+    fi
+    sleep 0.02
+  done
+  return 1
 }
 
-hide_space() {
-  sketchybar --set "space.${1}" \
-    drawing=off \
-    background.drawing=off \
-    label.padding_left=0 \
-    label.padding_right=0
+unlock() {
+  rmdir "$LOCK" 2>/dev/null || true
 }
 
-for sid in 1 2 3 4 5 6 7 8 9; do
-  if shown "$sid"; then
-    show_space "$sid"
-  else
-    hide_space "$sid"
+render_cache() {
+  local focus="$1"
+  local cache="$2"
+  local -a args=()
+  local -a seen=()
+  local sid disp occ vis i
+
+  while IFS='|' read -r sid disp occ vis; do
+    [[ "$sid" =~ ^[1-9]$ ]] || continue
+    seen[$sid]=1
+    if [[ ("$occ" == 1 || "$vis" == 1) && "$disp" =~ ^[0-9]+$ ]]; then
+      if [[ "$sid" == "$focus" ]]; then
+        args+=(
+          --set "space.${sid}"
+          drawing=on
+          display="$disp"
+          background.drawing=on
+          background.color="$BG_FOCUS"
+          label.color="$FG_FOCUS"
+          label.highlight_color="$FG_FOCUS"
+          label.padding_left=6
+          label.padding_right=6
+        )
+      else
+        args+=(
+          --set "space.${sid}"
+          drawing=on
+          display="$disp"
+          background.drawing=off
+          label.color="$FG_DIM"
+          label.highlight_color="$FG_DIM"
+          label.padding_left=6
+          label.padding_right=6
+        )
+      fi
+    else
+      args+=(
+        --set "space.${sid}"
+        drawing=off
+        background.drawing=off
+        label.padding_left=0
+        label.padding_right=0
+      )
+    fi
+  done <<<"$cache"
+
+  for i in 1 2 3 4 5 6 7 8 9; do
+    [[ -n "${seen[$i]:-}" ]] && continue
+    args+=(
+      --set "space.${i}"
+      drawing=off
+      background.drawing=off
+      label.padding_left=0
+      label.padding_right=0
+    )
+  done
+
+  [[ ${#args[@]} -gt 0 ]] || return 0
+  sketchybar "${args[@]}"
+}
+
+# Merge a fresh query with displays already learned for hidden workspaces.
+remember_displays() {
+  local fresh="$1"
+  [[ -f "$CACHE" ]] || {
+    printf '%s' "$fresh"
+    return 0
+  }
+  awk -F'|' '
+    NR == FNR {
+      if ($2 != "") old[$1] = $2
+      next
+    }
+    {
+      if ($2 == "" && old[$1] != "") $2 = old[$1]
+      print $1 "|" $2 "|" $3 "|" $4
+    }
+  ' "$CACHE" - <<<"$fresh"
+}
+
+query_cache() {
+  local occupied visible merged
+  occupied="$(aerospace list-workspaces --monitor all --empty no \
+    --format '%{workspace}|%{monitor-appkit-nsscreen-screens-id}|%{workspace-is-focused}')" || return 1
+  visible="$(aerospace list-workspaces --monitor all --visible \
+    --format '%{workspace}|%{monitor-appkit-nsscreen-screens-id}|%{workspace-is-focused}')" || return 1
+  merged="$(
+    printf '%s\n' "$occupied" | awk 'NF { print $0 "|o" }'
+    printf '%s\n' "$visible" | awk 'NF { print $0 "|v" }'
+  )"
+  queried_focus="$(awk -F'|' '$3 == "true" { print $1; exit }' <<<"$merged")"
+  queried_cache="$(
+    printf '%s\n' "$merged" | awk -F'|' '
+      BEGIN { FS = OFS = "|" }
+      NF < 4 || $1 == "" { next }
+      $1 !~ /^[1-9]$/ { next }
+      {
+        if ($2 ~ /^[0-9]+$/) display[$1] = $2
+        if ($4 == "o") occupied[$1] = 1
+        if ($4 == "v") visible[$1] = 1
+      }
+      END {
+        for (s = 1; s <= 9; s++) {
+          disp = (s in display ? display[s] : "")
+          occ = (occupied[s] ? 1 : 0)
+          vis = (visible[s] ? 1 : 0)
+          print s, disp, occ, vis
+        }
+      }
+    '
+  )"
+}
+
+full_refresh() {
+  local cache focus want adjusted status
+  query_cache || return 0
+  cache="$(remember_displays "$queried_cache")"
+  focus="$queried_focus"
+  lock || return 0
+  want="$(cat "$WANTED" 2>/dev/null || true)"
+  if [[ -n "$want" && -n "$focus" && "$want" != "$focus" ]]; then
+    adjusted="$(apply_focus "$want" "$cache")"
+    status=$?
+    if ((status == 0)); then
+      cache="$adjusted"
+      focus="$want"
+    fi
   fi
-done
+  write_atomic "$CACHE" "$cache"
+  render_cache "$focus" "$cache"
+  unlock
+}
+
+fast_path() {
+  local focus="$1"
+  local cache new status want
+  if [[ ! -s "$CACHE" ]]; then
+    full_refresh
+    return 0
+  fi
+  cache="$(cat "$CACHE")"
+  new="$(apply_focus "$focus" "$cache")"
+  status=$?
+  if ((status != 0)); then
+    full_refresh
+    return 0
+  fi
+  lock || return 0
+  want="$(cat "$WANTED" 2>/dev/null || true)"
+  if [[ -n "$want" && "$want" != "$focus" ]]; then
+    unlock
+    return 0
+  fi
+  write_atomic "$CACHE" "$new"
+  render_cache "$focus" "$new"
+  unlock
+}
+
+main() {
+  if [[ "${1:-}" == apply-focus ]]; then
+    local out status
+    out="$(apply_focus "${2:?}" "$(cat)")"
+    status=$?
+    if ((status == 0)); then
+      printf '%s\n' "$out"
+    fi
+    exit "$status"
+  fi
+
+  case "${SENDER:-}" in
+    aerospace_workspace_change)
+      if [[ -n "${FOCUSED_WORKSPACE:-}" ]]; then
+        fast_path "$FOCUSED_WORKSPACE"
+        exit 0
+      fi
+      ;;
+  esac
+  full_refresh
+}
+
+main "$@"

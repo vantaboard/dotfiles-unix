@@ -65,3 +65,6 @@ id="$(printf '%s\n' "$placed" | awk -F '\t' -v line="$((index + 1))" 'NR == line
 [[ -n "$id" ]] || exit 0
 
 aerospace move-workspace-to-monitor -- "$id" || exit 0
+if [[ -x "$HOME/.local/bin/aerospace-bar-refresh" ]]; then
+  "$HOME/.local/bin/aerospace-bar-refresh" || true
+fi

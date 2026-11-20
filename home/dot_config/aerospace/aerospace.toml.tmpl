@@ -9,18 +9,15 @@ config-version = 2
 after-startup-command = [
   'exec-and-forget sketchybar',
 ]
-exec-on-workspace-change = [
-  '/bin/bash',
-  '-c',
-  'sketchybar --trigger aerospace_workspace_change',
-]
-# Workspace highlight does not depend on which window is focused.
-# on-focus-changed would run the bar script on every focus move, and each
-# aerospace query lays out every workspace.
-on-focus-changed = []
 {{- else }}
 after-startup-command = []
 {{- end }}
+# Leave this empty. aerospace-workspace-watch subscribes once and paints the bar.
+# A script here would run on every hop, and any aerospace CLI call in it lays
+# out every workspace. Those layouts stack while Mod+number is repeating.
+exec-on-workspace-change = []
+# on-focus-changed would run on every focus move, not just workspace hops.
+on-focus-changed = []
 
 start-at-login = true
 auto-reload-config = true
@@ -84,8 +81,11 @@ alt-shift-k = 'move up'
 alt-shift-l = 'move right'
 
 # Move the focused window to the previous or next workspace.
-alt-ctrl-shift-h = 'move-node-to-workspace prev --wrap-around --focus-follows-window'
-alt-ctrl-shift-l = 'move-node-to-workspace next --wrap-around --focus-follows-window'
+# The bar refresh is a separate command so a window landing on an empty
+# workspace is shown after the move. It is not on the Mod+number path.
+{{- $barRefresh := printf "exec-and-forget %s/.local/bin/aerospace-bar-refresh" .chezmoi.homeDir }}
+alt-ctrl-shift-h = ['move-node-to-workspace prev --wrap-around --focus-follows-window', '{{ $barRefresh }}']
+alt-ctrl-shift-l = ['move-node-to-workspace next --wrap-around --focus-follows-window', '{{ $barRefresh }}']
 
 alt-minus = 'resize smart -50'
 alt-equal = 'resize smart +50'
@@ -96,28 +96,31 @@ alt-shift-s = 'exec-and-forget {{ .chezmoi.homeDir }}/.local/bin/screenshot-regi
 # Sway: $mod+r enters resize mode, then hjkl resize, Escape/Return leaves.
 alt-r = 'mode resize'
 
-alt-1 = 'exec-and-forget {{ .chezmoi.homeDir }}/.local/bin/aerospace-focus workspace 1'
-alt-2 = 'exec-and-forget {{ .chezmoi.homeDir }}/.local/bin/aerospace-focus workspace 2'
-alt-3 = 'exec-and-forget {{ .chezmoi.homeDir }}/.local/bin/aerospace-focus workspace 3'
-alt-4 = 'exec-and-forget {{ .chezmoi.homeDir }}/.local/bin/aerospace-focus workspace 4'
-alt-5 = 'exec-and-forget {{ .chezmoi.homeDir }}/.local/bin/aerospace-focus workspace 5'
-alt-6 = 'exec-and-forget {{ .chezmoi.homeDir }}/.local/bin/aerospace-focus workspace 6'
-alt-7 = 'exec-and-forget {{ .chezmoi.homeDir }}/.local/bin/aerospace-focus workspace 7'
-alt-8 = 'exec-and-forget {{ .chezmoi.homeDir }}/.local/bin/aerospace-focus workspace 8'
-alt-9 = 'exec-and-forget {{ .chezmoi.homeDir }}/.local/bin/aerospace-focus workspace 9'
+# Built-in workspace switch: one server command, one layout. aerospace-focus
+# would spawn a shell and query focus afterward, and each of those lays out
+# every workspace again.
+alt-1 = 'workspace 1'
+alt-2 = 'workspace 2'
+alt-3 = 'workspace 3'
+alt-4 = 'workspace 4'
+alt-5 = 'workspace 5'
+alt-6 = 'workspace 6'
+alt-7 = 'workspace 7'
+alt-8 = 'workspace 8'
+alt-9 = 'workspace 9'
 
-alt-shift-1 = 'move-node-to-workspace 1 --focus-follows-window'
-alt-shift-2 = 'move-node-to-workspace 2 --focus-follows-window'
-alt-shift-3 = 'move-node-to-workspace 3 --focus-follows-window'
-alt-shift-4 = 'move-node-to-workspace 4 --focus-follows-window'
-alt-shift-5 = 'move-node-to-workspace 5 --focus-follows-window'
-alt-shift-6 = 'move-node-to-workspace 6 --focus-follows-window'
-alt-shift-7 = 'move-node-to-workspace 7 --focus-follows-window'
-alt-shift-8 = 'move-node-to-workspace 8 --focus-follows-window'
-alt-shift-9 = 'move-node-to-workspace 9 --focus-follows-window'
+alt-shift-1 = ['move-node-to-workspace 1 --focus-follows-window', '{{ $barRefresh }}']
+alt-shift-2 = ['move-node-to-workspace 2 --focus-follows-window', '{{ $barRefresh }}']
+alt-shift-3 = ['move-node-to-workspace 3 --focus-follows-window', '{{ $barRefresh }}']
+alt-shift-4 = ['move-node-to-workspace 4 --focus-follows-window', '{{ $barRefresh }}']
+alt-shift-5 = ['move-node-to-workspace 5 --focus-follows-window', '{{ $barRefresh }}']
+alt-shift-6 = ['move-node-to-workspace 6 --focus-follows-window', '{{ $barRefresh }}']
+alt-shift-7 = ['move-node-to-workspace 7 --focus-follows-window', '{{ $barRefresh }}']
+alt-shift-8 = ['move-node-to-workspace 8 --focus-follows-window', '{{ $barRefresh }}']
+alt-shift-9 = ['move-node-to-workspace 9 --focus-follows-window', '{{ $barRefresh }}']
 
 alt-tab = 'workspace-back-and-forth'
-alt-shift-tab = 'move-workspace-to-monitor --wrap-around next'
+alt-shift-tab = ['move-workspace-to-monitor --wrap-around next', '{{ $barRefresh }}']
 
 # Sway: move the current workspace onto a monitor by position.
 # N is leftmost, comma is rightmost. M is the middle monitor, or the

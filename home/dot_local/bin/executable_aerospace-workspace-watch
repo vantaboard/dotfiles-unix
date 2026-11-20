@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# One process for AeroSpace workspace changes.
+#
+# `aerospace subscribe` does not lay out windows. Mod+number used to spawn a
+# shell per press, and that shell queried AeroSpace; each query lays out every
+# workspace and the layouts stacked. This process reads events in order, paints
+# SketchyBar from the cache, and corrects a cross-monitor focus only after the
+# hops stop.
+set -uo pipefail
+
+if [[ -z "${AEROSPACE_BAR_KEEP_PATH:-}" ]]; then
+  export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+fi
+
+CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/aerospace-bar"
+CACHE="$CACHE_DIR/placement"
+WANTED="$CACHE_DIR/wanted"
+LOCK="$CACHE_DIR/watch.lock"
+here="$(cd "$(dirname "$0")" && pwd)"
+plugin="${AEROSPACE_BAR_PLUGIN:-$HOME/.config/sketchybar/plugins/aerospace.sh}"
+focus_cmd="${AEROSPACE_FOCUS_CMD:-$here/aerospace-focus}"
+delay="${AEROSPACE_WORKSPACE_SETTLE_DELAY:-0.3}"
+settle_gen=0
+
+# Detach from sketchybarrc so the subscriber outlives that script.
+if [[ "${1:-}" != --foreground ]]; then
+  nohup "$0" --foreground >/dev/null 2>&1 &
+  exit 0
+fi
+
+mkdir -p "$CACHE_DIR"
+if ! mkdir "$LOCK" 2>/dev/null; then
+  old="$(cat "$LOCK/pid" 2>/dev/null || true)"
+  if [[ -n "$old" ]] && kill -0 "$old" 2>/dev/null; then
+    exit 0
+  fi
+  rm -rf "$LOCK"
+  mkdir "$LOCK" 2>/dev/null || exit 0
+fi
+printf '%s\n' "$$" >"$LOCK/pid"
+cleanup() {
+  rm -rf "$LOCK"
+}
+trap cleanup EXIT
+
+json_string() {
+  local json="$1"
+  local key="$2"
+  local value="${json#*\"${key}\":\"}"
+  if [[ "$value" == "$json" ]]; then
+    return 1
+  fi
+  printf '%s' "${value%%\"*}"
+}
+
+disp_of() {
+  awk -F'|' -v w="$1" '$1 == w { print $2; exit }' "$CACHE" 2>/dev/null || true
+}
+
+# Bump a counter the sleeper re-reads. Older sleeps see a stale counter and
+# exit, so a burst of hops queries AeroSpace at most once, at the end.
+schedule_settle() {
+  local ws="$1"
+  settle_gen=$((settle_gen + 1))
+  local gen="$settle_gen"
+  printf '%s\n' "$gen" >"$CACHE_DIR/settle-gen"
+  printf '%s\n' "$ws" >"$CACHE_DIR/settle-ws"
+  (
+    sleep "$delay"
+    current="$(cat "$CACHE_DIR/settle-gen" 2>/dev/null || true)"
+    [[ "$current" == "$gen" ]] || exit 0
+    latest="$(cat "$CACHE_DIR/settle-ws" 2>/dev/null || true)"
+    [[ -n "$latest" ]] || exit 0
+    "$focus_cmd" settle "$latest" || true
+  ) >/dev/null 2>&1 &
+}
+
+on_workspace_event() {
+  local line="$1"
+  local ws prev fdisp pdisp tmp
+  ws="$(json_string "$line" workspace)" || return 0
+  prev="$(json_string "$line" prevWorkspace || true)"
+  [[ -n "$ws" ]] || return 0
+  # The initial subscribe event reports the current workspace as both sides.
+  [[ -n "$prev" && "$prev" != "$ws" ]] || return 0
+
+  tmp="${WANTED}.$$"
+  printf '%s\n' "$ws" >"$tmp"
+  mv -f "$tmp" "$WANTED"
+  if [[ -f "$plugin" ]]; then
+    SENDER=aerospace_workspace_change \
+      FOCUSED_WORKSPACE="$ws" \
+      PREV_WORKSPACE="$prev" \
+      bash "$plugin" || true
+  fi
+
+  if [[ ! -f "$CACHE" ]]; then
+    return 0
+  fi
+  fdisp="$(disp_of "$ws")"
+  pdisp="$(disp_of "$prev")"
+  if [[ -n "$fdisp" && -n "$pdisp" && "$fdisp" != "$pdisp" ]]; then
+    schedule_settle "$ws"
+  fi
+}
+
+listen() {
+  aerospace subscribe --no-send-initial focused-workspace-changed | {
+    while IFS= read -r line; do
+      [[ -n "$line" ]] || continue
+      on_workspace_event "$line"
+    done
+    # The last correction is a child of this group. Wait so a short-lived
+    # test (and a reconnect) does not abandon it mid-query.
+    wait || true
+  }
+}
+
+if [[ -f "$plugin" ]]; then
+  bash "$plugin" || true
+fi
+
+while true; do
+  listen || true
+  [[ "${AEROSPACE_WATCH_ONCE:-}" == 1 ]] && exit 0
+  sleep 1
+done

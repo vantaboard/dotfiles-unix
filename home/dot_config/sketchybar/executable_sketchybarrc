@@ -46,6 +46,7 @@ sketchybar --default \
 # Items 1–9 stay in order. The watcher shows a workspace only on the monitor
 # that owns it, and only when it has windows or is the visible workspace there.
 sketchybar --add event aerospace_workspace_change
+sketchybar --add event aerospace_bar_refresh
 
 if command -v aerospace >/dev/null 2>&1; then
   for sid in 1 2 3 4 5 6 7 8 9; do
@@ -76,7 +77,7 @@ if command -v aerospace >/dev/null 2>&1; then
       padding_left=0 \
       padding_right=0 \
       script="${PLUGIN_DIR}/aerospace.sh" \
-    --subscribe spaces.watcher aerospace_workspace_change
+    --subscribe spaces.watcher aerospace_workspace_change aerospace_bar_refresh
 fi
 
 ##### Right side ###############################################################
@@ -110,3 +111,9 @@ sketchybar --add bracket click_shield '/.*/' \
     background.drawing=off
 
 sketchybar --update
+
+# One subscriber for workspace changes. Started after items exist so the
+# first paint has somewhere to go. The process daemonizes itself.
+if [[ -x "${HOME}/.local/bin/aerospace-workspace-watch" ]]; then
+  "${HOME}/.local/bin/aerospace-workspace-watch" || true
+fi
