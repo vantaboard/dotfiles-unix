@@ -113,7 +113,20 @@ sketchybar --add bracket click_shield '/.*/' \
 sketchybar --update
 
 # One subscriber for workspace changes. Started after items exist so the
-# first paint has somewhere to go. The process daemonizes itself.
+# first paint has somewhere to go. The process leaves SketchyBar's process
+# group so a bar reload does not kill it. The keepalive item starts it again
+# if it still exits.
 if [[ -x "${HOME}/.local/bin/aerospace-workspace-watch" ]]; then
   "${HOME}/.local/bin/aerospace-workspace-watch" || true
 fi
+sketchybar --add item aerospace.keepalive left \
+  --set aerospace.keepalive \
+    drawing=on \
+    updates=on \
+    update_freq=5 \
+    label.drawing=off \
+    icon.drawing=off \
+    background.drawing=off \
+    padding_left=0 \
+    padding_right=0 \
+    script="${PLUGIN_DIR}/aerospace-keepalive.sh"

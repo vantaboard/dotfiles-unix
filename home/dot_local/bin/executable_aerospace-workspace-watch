@@ -22,9 +22,19 @@ focus_cmd="${AEROSPACE_FOCUS_CMD:-$here/aerospace-focus}"
 delay="${AEROSPACE_WORKSPACE_SETTLE_DELAY:-0.3}"
 settle_gen=0
 
-# Detach from sketchybarrc so the subscriber outlives that script.
+# Detach from sketchybarrc. nohup is not enough: the process stayed in
+# SketchyBar's process group, and a bar reload signaled that group, which
+# killed the subscriber and froze the workspace highlight.
 if [[ "${1:-}" != --foreground ]]; then
-  nohup "$0" --foreground >/dev/null 2>&1 &
+  log_dir="${XDG_CACHE_HOME:-$HOME/.cache}/aerospace-bar"
+  mkdir -p "$log_dir"
+  python3 -c 'import os, sys
+try:
+    os.setsid()
+except OSError:
+    pass
+os.execv(sys.argv[1], [sys.argv[1], "--foreground"])
+' "$0" >>"$log_dir/watch.log" 2>&1 &
   exit 0
 fi
 
@@ -42,6 +52,7 @@ cleanup() {
   rm -rf "$LOCK"
 }
 trap cleanup EXIT
+echo "$(date +%Y-%m-%dT%H:%M:%S) $$ start" >>"$CACHE_DIR/watch.log"
 
 json_string() {
   local json="$1"
@@ -105,7 +116,10 @@ on_workspace_event() {
 }
 
 listen() {
+  # The pipe group is a subshell and would otherwise inherit the EXIT trap
+  # and delete the lock while this process is still the subscriber.
   aerospace subscribe --no-send-initial focused-workspace-changed | {
+    trap - EXIT
     while IFS= read -r line; do
       [[ -n "$line" ]] || continue
       on_workspace_event "$line"

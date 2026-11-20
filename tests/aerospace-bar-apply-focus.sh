@@ -10,6 +10,7 @@ watch="${root}/home/dot_local/bin/executable_aerospace-workspace-watch"
 bash -n "$plugin"
 bash -n "$watch"
 bash -n "${root}/home/dot_local/bin/executable_aerospace-bar-refresh"
+bash -n "${root}/home/dot_config/sketchybar/plugins/executable_aerospace-keepalive.sh"
 bash -n "${root}/home/dot_local/bin/executable_aerospace-focus"
 
 apply() {
