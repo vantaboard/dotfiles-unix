@@ -1,0 +1,135 @@
+diff --git a/Package.swift b/Package.swift
+index 7b7791b..72d030c 100644
+--- a/Package.swift
++++ b/Package.swift
+@@ -35,6 +35,11 @@ let package = Package(
+             name: "PrivateApi",
+             path: "Sources/PrivateApi",
+             publicHeadersPath: "include",
++            linkerSettings: [
++                // _SLPSSetFrontProcessWithOptions / SLPSPostEventRecordTo (aeroMakeKeyWindow,
++                // issue #101) live in the private SkyLight framework.
++                .unsafeFlags(["-F/System/Library/PrivateFrameworks", "-framework", "SkyLight"]),
++            ],
+         ),
+         .target(
+             name: "Common",
+diff --git a/Sources/AppBundle/initAppBundle.swift b/Sources/AppBundle/initAppBundle.swift
+index bfc971d..d040b87 100644
+--- a/Sources/AppBundle/initAppBundle.swift
++++ b/Sources/AppBundle/initAppBundle.swift
+@@ -3,6 +3,7 @@ import Common
+ import Foundation
+ 
+ @MainActor public func initAppBundle() {
++    checkFocusPrivateApiCrashGuard()
+     Task.startUnstructured {
+         initTerminationHandler()
+         unsafe _isCli = false
+@@ -35,6 +36,20 @@ import Foundation
+     }
+ }
+ 
++// https://github.com/nikitabobko/AeroSpace/issues/101
++// Best-effort guard for the private SkyLight focus API used in MacApp.nativeFocus. If the in-use
++// flag is still set at startup, a previous session most likely died inside the private call, so
++// disable the private path and fall back to the public API. Best-effort: UserDefaults flushes
++// asynchronously, and a hard kill during the brief in-use window can disable it spuriously.
++// Once disabled it stays disabled until cleared, e.g.
++// `defaults delete bobko.aerospace private-focus-api-disabled-after-crash`.
++@MainActor private func checkFocusPrivateApiCrashGuard() {
++    if UserDefaults.standard.bool(forKey: privateFocusApiInUseKey) {
++        UserDefaults.standard.set(true, forKey: privateFocusApiDisabledKey)
++        UserDefaults.standard.set(false, forKey: privateFocusApiInUseKey)
++    }
++}
++
+ @MainActor private func bootstrapConfig_nonCancellable() async {
+     let result = await reloadConfig_nonCancellable(forceConfigUrl: defaultConfigUrl)
+     let msg = """
+diff --git a/Sources/AppBundle/tree/MacApp.swift b/Sources/AppBundle/tree/MacApp.swift
+index 22d9bde..54a0551 100644
+--- a/Sources/AppBundle/tree/MacApp.swift
++++ b/Sources/AppBundle/tree/MacApp.swift
+@@ -1,5 +1,11 @@
+ import AppKit
+ import Common
++import PrivateApi
++
++// UserDefaults keys for the private-focus-API crash guard (checkFocusPrivateApiCrashGuard).
++// https://github.com/nikitabobko/AeroSpace/issues/101
++let privateFocusApiInUseKey = "private-focus-api-in-use"
++let privateFocusApiDisabledKey = "private-focus-api-disabled-after-crash"
+ 
+ // Potential alternative implementation
+ // https://github.com/swiftlang/swift-evolution/blob/main/proposals/0392-custom-actor-executors.md
+@@ -130,6 +136,20 @@ final class MacApp: AbstractApp {
+     @MainActor func nativeFocus(_ windowId: UInt32) {
+         if serverArgs.isReadOnly { return }
+         MacApp.focusJob?.cancel()
++        // #101: nsApp.activate() is app-level. macOS then keys whichever window of that app it
++        // considers current, which is often a different window on the other monitor. That happens
++        // with "Displays have separate Spaces" off too (the fast path below assumes it does not).
++        // Name the exact window via SkyLight, the same sequence yabai uses. The call is bracketed
++        // by a crash flag so a death inside it disables this path on the next launch.
++        if monitors.count > 1, !UserDefaults.standard.bool(forKey: privateFocusApiDisabledKey) {
++            MacApp.focusJob = withWindowAsync(windowId, .cancellable) { [pid] window, _ in
++                UserDefaults.standard.set(true, forKey: privateFocusApiInUseKey)
++                aeroMakeKeyWindow(pid, windowId)
++                UserDefaults.standard.set(false, forKey: privateFocusApiInUseKey)
++                AXUIElementPerformAction(window, kAXRaiseAction as CFString)
++            }
++            return
++        }
+         // Performance optimization. If possible avoid doing AX requests
+         // (important for apps which are slow at responding even such basic AX requests. E.g. Godot)
+         // Beware of the macOS bug: https://github.com/nikitabobko/AeroSpace/issues/101
+diff --git a/Sources/PrivateApi/include/private.h b/Sources/PrivateApi/include/private.h
+index 7c84de1..7ad182a 100644
+--- a/Sources/PrivateApi/include/private.h
++++ b/Sources/PrivateApi/include/private.h
+@@ -25,4 +25,8 @@
+ // func _AXUIElementGetWindow(_ axUiElement: AXUIElement, _ id: inout CGWindowID) -> AXError
+ AXError _AXUIElementGetWindow(AXUIElementRef element, uint32_t *identifier);
+ 
++// Keys window `wid` of process `pid`. The public accessibility API focuses the wrong window of
++// the same app across monitors (https://github.com/nikitabobko/AeroSpace/issues/101).
++void aeroMakeKeyWindow(pid_t pid, uint32_t wid);
++
+ #endif
+diff --git a/Sources/PrivateApi/include/private.m b/Sources/PrivateApi/include/private.m
+index 6b88639..ab0075f 100644
+--- a/Sources/PrivateApi/include/private.m
++++ b/Sources/PrivateApi/include/private.m
+@@ -1,2 +1,31 @@
+ // This file exists purely because xcode doesn't like header only targets, SPM is fine with them
+ #import "private.h"
++#import <Carbon/Carbon.h> // GetProcessForPID, ProcessSerialNumber
++#import <string.h>        // memcpy, memset
++
++// Private SkyLight (WindowServer) symbols. Same key-window sequence used by yabai and Amethyst.
++// https://github.com/Hammerspoon/hammerspoon/issues/370#issuecomment-545545468
++extern CGError _SLPSSetFrontProcessWithOptions(ProcessSerialNumber *psn, uint32_t wid, uint32_t mode);
++extern CGError SLPSPostEventRecordTo(ProcessSerialNumber *psn, uint8_t *bytes);
++
++void aeroMakeKeyWindow(pid_t pid, uint32_t wid) {
++    ProcessSerialNumber psn;
++#pragma clang diagnostic push
++#pragma clang diagnostic ignored "-Wdeprecated-declarations" // GetProcessForPID is the documented way to obtain a PSN
++    if (GetProcessForPID(pid, &psn) != noErr) { return; }
++#pragma clang diagnostic pop
++
++    // 0x200 == kCPSUserGenerated: mark the activation as user-initiated.
++    _SLPSSetFrontProcessWithOptions(&psn, wid, 0x200);
++
++    // Two synthesized WindowServer key-window events; they differ only in byte 0x08 (0x01 then 0x02).
++    uint8_t bytes[0xf8] = {0};
++    bytes[0x04] = 0xf8;
++    bytes[0x3a] = 0x10;
++    memcpy(bytes + 0x3c, &wid, sizeof(uint32_t));
++    memset(bytes + 0x20, 0xff, 0x10);
++    bytes[0x08] = 0x01;
++    SLPSPostEventRecordTo(&psn, bytes);
++    bytes[0x08] = 0x02;
++    SLPSPostEventRecordTo(&psn, bytes);
++}

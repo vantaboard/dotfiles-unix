@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Build AeroSpace v0.21.3-Beta with PR #2342 applied (focus floating-window race).
-# https://github.com/nikitabobko/AeroSpace/pull/2342
-# https://github.com/nikitabobko/AeroSpace/issues/1311
+# Build AeroSpace v0.21.3-Beta with two local patches:
+# - PR #2342, the floating-window focus race (https://github.com/nikitabobko/AeroSpace/issues/1311)
+# - issue #101, key the requested window when the same app is open on another monitor
+#   (https://github.com/nikitabobko/AeroSpace/issues/101, https://github.com/nikitabobko/AeroSpace/pull/2179)
 #
 # Installs over the brew cask copy of AeroSpace.app and the aerospace CLI.
 # Rollback: brew reinstall --cask aerospace
@@ -22,7 +23,9 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 TAG='v0.21.3-Beta'
 VERSION='0.21.3-Beta'
 SRC="${XDG_CACHE_HOME:-$HOME/.cache}/aerospace-src"
-PATCH="$HOME/.local/share/patches/aerospace-2342-focus-floating-race.patch"
+PATCH_DIR="$HOME/.local/share/patches"
+PATCH_2342="$PATCH_DIR/aerospace-2342-focus-floating-race.patch"
+PATCH_101="$PATCH_DIR/aerospace-101-cross-monitor-focus.patch"
 IDENTITY="${AEROSPACE_CODESIGN_IDENTITY:-aerospace-codesign-certificate}"
 APP_PATH='/Applications/AeroSpace.app'
 APP_BIN='/AeroSpace.app/Contents/MacOS/AeroSpace'
@@ -63,7 +66,8 @@ cli_dest() {
   printf '%s\n' "$dest"
 }
 
-[[ -f "$PATCH" ]] || die "missing patch: $PATCH"
+[[ -f "$PATCH_2342" ]] || die "missing patch: $PATCH_2342"
+[[ -f "$PATCH_101" ]] || die "missing patch: $PATCH_101"
 
 echo "==> preflight"
 xcodebuild -version >/dev/null || die "xcodebuild not available"
@@ -92,9 +96,12 @@ git checkout -f "$TAG"
 git clean -fdx -e .deps
 
 echo "==> apply PR #2342"
-git apply --check "$PATCH"
-git apply "$PATCH"
-git -c user.name=local -c user.email=local@localhost commit -qam 'Apply PR #2342'
+git apply --check "$PATCH_2342"
+git apply "$PATCH_2342"
+echo "==> apply issue #101 cross-monitor focus"
+git apply --check "$PATCH_101"
+git apply "$PATCH_101"
+git -c user.name=local -c user.email=local@localhost commit -qam 'Apply PR #2342 and issue #101 focus fix'
 
 echo "==> generate"
 # Use Homebrew bash 5+ when available; AeroSpace's script/setup.sh requires it.
@@ -185,7 +192,7 @@ sketchybar --trigger aerospace_workspace_change 2>/dev/null || true
 echo
 aerospace --version
 echo
-echo "aerospace-build-patched: installed $VERSION with PR #2342"
+echo "aerospace-build-patched: installed $VERSION with PR #2342 and the issue #101 focus fix"
 echo "If keybindings stop working, re-grant Accessibility to AeroSpace in"
 echo "System Settings → Privacy & Security → Accessibility."
 echo "Rollback: brew reinstall --cask aerospace"
