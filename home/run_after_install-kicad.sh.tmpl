@@ -173,8 +173,22 @@ install_mcp() {
     return 0
   fi
 
-  if [[ ! -x "$INSTALL_DIR/venv/bin/python" ]]; then
-    /usr/bin/python3 -m venv --system-site-packages "$INSTALL_DIR/venv"
+  # pcbnew and the distro Pillow extension are built for /usr/bin/python3.
+  # A venv keeps the interpreter it was created with, so after a Python upgrade
+  # it still runs the old version and cannot load the new system C extensions.
+  local system_py want_py have_py need_py_deps
+  system_py="/usr/bin/python3"
+  want_py="$("$system_py" -c 'import sys; print("%d.%d.%d" % sys.version_info[:3])')"
+  have_py=""
+  if [[ -x "$INSTALL_DIR/venv/bin/python" ]]; then
+    have_py="$("$INSTALL_DIR/venv/bin/python" -c 'import sys; print("%d.%d.%d" % sys.version_info[:3])' 2>/dev/null || true)"
+  fi
+  need_py_deps=0
+  if [[ "$have_py" != "$want_py" ]]; then
+    echo "Recreating KiCAD MCP venv with $system_py $want_py (was ${have_py:-missing})..."
+    rm -rf "$INSTALL_DIR/venv"
+    "$system_py" -m venv --system-site-packages "$INSTALL_DIR/venv"
+    need_py_deps=1
   fi
 
   if [[ "$current_rev" != "$rev" || ! -f "$INSTALL_DIR/dist/index.js" ]]; then
@@ -184,11 +198,16 @@ install_mcp() {
       "$npm_bin" ci
       "$npm_bin" run build
     )
-    "$INSTALL_DIR/venv/bin/python" -m pip install --upgrade pip
-    "$INSTALL_DIR/venv/bin/python" -m pip install -r "$INSTALL_DIR/requirements.txt"
     printf '%s\n' "$rev" > "$REV_FILE"
+    need_py_deps=1
   else
     echo "KiCAD MCP Server $rev already built"
+  fi
+
+  if [[ "$need_py_deps" == 1 ]] || ! "$INSTALL_DIR/venv/bin/python" -c 'import sexpdata' >/dev/null 2>&1; then
+    echo "Installing KiCAD MCP Python requirements..."
+    "$INSTALL_DIR/venv/bin/python" -m pip install --upgrade pip
+    "$INSTALL_DIR/venv/bin/python" -m pip install -r "$INSTALL_DIR/requirements.txt"
   fi
 
   if ! "$INSTALL_DIR/venv/bin/python" -c 'import pcbnew' >/dev/null 2>&1; then
