@@ -73,10 +73,10 @@ index 22d9bde..54a0551 100644
 +        // Name the exact window via SkyLight, the same sequence yabai uses. The call is bracketed
 +        // by a crash flag so a death inside it disables this path on the next launch.
 +        if monitors.count > 1, !UserDefaults.standard.bool(forKey: privateFocusApiDisabledKey) {
-+            // Chrome snaps back to its previous window when it is already frontmost unless that
++            // The app snaps back to its previous window when it is already frontmost unless that
 +            // window is released first (yabai's same-app handoff). Accordion layout stacks every
 +            // window at full size, so the focused one stays hidden behind the old one unless it is
-+            // raised. Raise first, then hand off: raising after the key sequence makes Chrome snap
++            // raised. Raise first, then hand off: raising after the key sequence makes the app snap
 +            // back, and skipping the raise leaves the previous window on screen.
 +            let previousWid: UInt32 = nsApp.isActive
 +                ? lastNativeFocusedWindowId.flatMap { $0 == windowId ? nil : $0 } ?? 0
@@ -108,7 +108,7 @@ index 7c84de1..7ad182a 100644
 +// Keys window `wid` of process `pid`. The public accessibility API focuses the wrong window of
 +// the same app across monitors (https://github.com/nikitabobko/AeroSpace/issues/101).
 +// `previousWid` is that app's current key window when the app is already frontmost, otherwise 0.
-+// A non-zero value runs yabai's same-app handoff before the key events; Chrome snaps back to its
++// A non-zero value runs yabai's same-app handoff before the key events; the app snaps back to its
 +// previous window without it.
 +void aeroMakeKeyWindow(pid_t pid, uint32_t wid, uint32_t previousWid);
 +
@@ -150,7 +150,7 @@ index 6b88639..ab0075f 100644
 +#pragma clang diagnostic pop
 +
 +    // Same app is already frontmost. Release its current key window, wait, then name the new one.
-+    // yabai's focus_window_without_raise: Chrome snaps back to the previous window if these two
++    // yabai's focus_window_without_raise: the app snaps back to the previous window if these two
 +    // events arrive together. The caller raises the window before this when a handoff is needed.
 +    if (previousWid != 0 && previousWid != wid) {
 +        uint8_t bytes[0xf8] = {0};
