@@ -63,7 +63,7 @@ index 22d9bde..54a0551 100644
  
  // Potential alternative implementation
  // https://github.com/swiftlang/swift-evolution/blob/main/proposals/0392-custom-actor-executors.md
-@@ -130,6 +136,29 @@ final class MacApp: AbstractApp {
+@@ -130,6 +136,33 @@ final class MacApp: AbstractApp {
      @MainActor func nativeFocus(_ windowId: UInt32) {
          if serverArgs.isReadOnly { return }
          MacApp.focusJob?.cancel()
@@ -73,15 +73,19 @@ index 22d9bde..54a0551 100644
 +        // Name the exact window via SkyLight, the same sequence yabai uses. The call is bracketed
 +        // by a crash flag so a death inside it disables this path on the next launch.
 +        if monitors.count > 1, !UserDefaults.standard.bool(forKey: privateFocusApiDisabledKey) {
-+            // Chrome (and some other apps) ignore a bare key event when they are already
-+            // frontmost and snap back to their previous window. Hand that window off first,
-+            // and do not AXRaise: the raise is what makes them snap back. yabai does the same
-+            // in focus_window_without_raise, and only raises when activating a different app.
++            // Chrome snaps back to its previous window when it is already frontmost unless that
++            // window is released first (yabai's same-app handoff). Accordion layout stacks every
++            // window at full size, so the focused one stays hidden behind the old one unless it is
++            // raised. Raise first, then hand off: raising after the key sequence makes Chrome snap
++            // back, and skipping the raise leaves the previous window on screen.
 +            let previousWid: UInt32 = nsApp.isActive
 +                ? lastNativeFocusedWindowId.flatMap { $0 == windowId ? nil : $0 } ?? 0
 +                : 0
 +            MacApp.focusJob = withWindowAsync(windowId, .cancellable) { [pid] window, _ in
 +                UserDefaults.standard.set(true, forKey: privateFocusApiInUseKey)
++                if previousWid != 0 {
++                    AXUIElementPerformAction(window, kAXRaiseAction as CFString)
++                }
 +                aeroMakeKeyWindow(pid, windowId, previousWid)
 +                UserDefaults.standard.set(false, forKey: privateFocusApiInUseKey)
 +                if previousWid == 0 {
@@ -146,8 +150,8 @@ index 6b88639..ab0075f 100644
 +#pragma clang diagnostic pop
 +
 +    // Same app is already frontmost. Release its current key window, wait, then name the new one.
-+    // yabai's focus_window_without_raise: some apps (Chrome) snap back to the previous window if
-+    // these two events arrive together, and AXRaise afterwards does the same.
++    // yabai's focus_window_without_raise: Chrome snaps back to the previous window if these two
++    // events arrive together. The caller raises the window before this when a handoff is needed.
 +    if (previousWid != 0 && previousWid != wid) {
 +        uint8_t bytes[0xf8] = {0};
 +        bytes[0x04] = 0xf8;
