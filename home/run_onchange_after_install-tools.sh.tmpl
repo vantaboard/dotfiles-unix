@@ -10,7 +10,7 @@ set -euo pipefail
 {{ $p := includeTemplate "profile.tpl" . | fromYaml }}
 {{- $f := $p.features }}
 
-# hash: tools-v34-darwin-fzf-tab
+# hash: tools-v35-swayfx-display-info-soname
 
 if [[ "${CHEZMOI_CI:-}" == "1" ]]; then
   echo "CHEZMOI_CI=1; skipping custom tool installs (use apt/pkg packages)"
@@ -1097,6 +1097,38 @@ install_swayfx() {
     return 0
   fi
 
+  # Distro SONAME bumps (e.g. libdisplay-info.so.1 -> .so.3 on Ubuntu 26.04)
+  # leave ~/.local wlroots/scenefx linked against libraries that no longer
+  # exist. Drop those installs and wipe meson build dirs so we fully relink.
+  remove_local_swayfx_libs() {
+    rm -f "$LOCAL_PREFIX"/lib/x86_64-linux-gnu/libwlroots-*.so*
+    rm -f "$LOCAL_PREFIX"/lib/libwlroots-*.so*
+    rm -f "$LOCAL_PREFIX"/lib/x86_64-linux-gnu/libscenefx-*.so*
+    rm -f "$LOCAL_PREFIX"/lib/libscenefx-*.so*
+    rm -f "$LOCAL_PREFIX"/lib/x86_64-linux-gnu/pkgconfig/wlroots*.pc
+    rm -f "$LOCAL_PREFIX"/lib/pkgconfig/wlroots*.pc
+    rm -f "$LOCAL_PREFIX"/lib/x86_64-linux-gnu/pkgconfig/scenefx*.pc
+    rm -f "$LOCAL_PREFIX"/lib/pkgconfig/scenefx*.pc
+  }
+
+  meson_build_install() {
+    local src="$1"
+    shift
+    local build="$src/build"
+    rm -rf "$build"
+    meson setup "$build" "$src" --prefix="$LOCAL_PREFIX" --buildtype=release "$@"
+    ninja -C "$build"
+    ninja -C "$build" install
+  }
+
+  if ! swayfx_usable; then
+    echo "swayfx shared libs broken/outdated; wiping local wlroots/scenefx for clean relink..."
+    remove_local_swayfx_libs
+    rm -rf "$SWAYFX_DIR/build" \
+      "$SWAYFX_DIR/subprojects/wlroots/build" \
+      "$SWAYFX_DIR/subprojects/scenefx/build"
+  fi
+
   mkdir -p "$SWAYFX_DIR/subprojects"
 
   if [[ ! -d "$SWAYFX_DIR/subprojects/scenefx/.git" ]]; then
@@ -1117,27 +1149,20 @@ install_swayfx() {
     git -C "$SWAYFX_DIR/subprojects/wlroots" checkout "$WLROOTS_VERSION" 2>/dev/null || true
   fi
 
+  # Build bottom-up into ~/.local. swayfx's meson loads scenefx before wlroots,
+  # so a combined build either picks a stale installed wlroots or fails the
+  # subproject override once scenefx has already resolved the dependency.
+  # Staging also keeps -Dwerror=false on wlroots (clang 21 + wlroots 0.19.0).
+  echo "Building wlroots ${WLROOTS_VERSION} into ${LOCAL_PREFIX}..."
+  meson_build_install "$SWAYFX_DIR/subprojects/wlroots" \
+    -Dwerror=false -Dexamples=false -Drenderers=gles2,vulkan
+
+  echo "Building scenefx ${SCENEFX_VERSION} into ${LOCAL_PREFIX}..."
+  meson_build_install "$SWAYFX_DIR/subprojects/scenefx" \
+    -Dwerror=false -Dexamples=false
+
   echo "Building swayfx ${SWAYFX_VERSION} into ${LOCAL_PREFIX}..."
-  if [[ -d "$SWAYFX_DIR/build/meson-private" ]]; then
-    if ! meson setup "$SWAYFX_DIR/build" "$SWAYFX_DIR" \
-      --prefix="$LOCAL_PREFIX" \
-      --buildtype=release \
-      -Dwerror=false \
-      -Dwlroots:renderers=gles2,vulkan \
-      --reconfigure 2>/dev/null; then
-      echo "Reconfigure failed; wiping build dir and starting fresh..."
-      rm -rf "$SWAYFX_DIR/build"
-    fi
-  fi
-  if [[ ! -d "$SWAYFX_DIR/build/meson-private" ]]; then
-    meson setup "$SWAYFX_DIR/build" "$SWAYFX_DIR" \
-      --prefix="$LOCAL_PREFIX" \
-      --buildtype=release \
-      -Dwerror=false \
-      -Dwlroots:renderers=gles2,vulkan
-  fi
-  ninja -C "$SWAYFX_DIR/build"
-  ninja -C "$SWAYFX_DIR/build" install
+  meson_build_install "$SWAYFX_DIR" -Dwerror=false
 
   if [[ -x "$LOCAL_BIN/sway" ]]; then
     install -m 755 "$LOCAL_BIN/sway" "$LOCAL_BIN/swayfx"
