@@ -11,7 +11,9 @@
 # Codesign: defaults to the self-signed identity "aerospace-codesign-certificate"
 # (Keychain Access → Certificate Assistant → Create a Certificate… → Code Signing).
 # Trust it for code signing or `security find-identity -v -p codesigning` will
-# reject it (CSSMERR_TP_NOT_TRUSTED). Override with AEROSPACE_CODESIGN_IDENTITY.
+# reject it (CSSMERR_TP_NOT_TRUSTED). Migration copies the certificate and drops
+# the trust settings; macos-desktop-activate restores them on chezmoi apply.
+# Override with AEROSPACE_CODESIGN_IDENTITY.
 # Do not use "-" (ad-hoc): that designated requirement is the binary's cdhash, so
 # macOS treats every launch as a new app and Screen Recording prompts never stick.
 # A certificate requirement stays stable across rebuilds. Non-notarized signatures
@@ -76,6 +78,10 @@ if [[ "$IDENTITY" == '-' ]]; then
   echo "aerospace-build-patched: ad-hoc signatures make Screen Recording prompts repeat" >&2
 fi
 if [[ "$IDENTITY" != '-' ]]; then
+  trust="$HOME/.local/bin/macos-desktop-activate"
+  if [[ -x "$trust" ]]; then
+    AEROSPACE_CODESIGN_IDENTITY="$IDENTITY" "$trust" aerospace-trust || true
+  fi
   if ! security find-identity -v -p codesigning 2>/dev/null | grep -Fq "$IDENTITY"; then
     die "codesign identity not found: $IDENTITY
 Create it in Keychain Access (Certificate Assistant → Create a Certificate…,

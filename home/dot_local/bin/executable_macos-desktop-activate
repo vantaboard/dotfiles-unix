@@ -1,0 +1,213 @@
+#!/usr/bin/env bash
+# Re-apply macOS desktop state that Migration Assistant does not keep.
+#
+# The apps, ~/.config, and the login keychain come across. These do not:
+# - Homebrew cask upgrades (Karabiner stays on the version from the old Mac)
+# - Karabiner's DriverKit virtual keyboard (registered, but not loaded)
+# - Trust for the self-signed aerospace-codesign-certificate
+# - AeroSpace's login item (start-at-login registers only after the app runs)
+#
+# chezmoi's run-script state migrates with the home directory, so this has to
+# run on every apply. Each step is a no-op when that piece is already healthy.
+# AeroSpace's cask is never upgraded: brew upgrade replaces aerospace-build-patched.
+set -euo pipefail
+
+export HOMEBREW_NO_AUTO_UPDATE=1
+export HOMEBREW_NO_ENV_HINTS=1
+
+# Prefer a brew already on PATH so tests can stub it. Chezmoi's PATH often
+# lacks Homebrew, so add it only when the commands are missing.
+if ! command -v brew >/dev/null 2>&1; then
+  if [[ -x /opt/homebrew/bin/brew ]]; then
+    eval "$(/opt/homebrew/bin/brew shellenv)"
+  elif [[ -x /usr/local/bin/brew ]]; then
+    eval "$(/usr/local/bin/brew shellenv)"
+  fi
+fi
+if ! command -v karabiner_cli >/dev/null 2>&1 && [[ -x /opt/homebrew/bin/karabiner_cli ]]; then
+  export PATH="${PATH}:/opt/homebrew/bin"
+fi
+
+IDENTITY="${AEROSPACE_CODESIGN_IDENTITY:-aerospace-codesign-certificate}"
+KARABINER_APP="${KARABINER_APP:-/Applications/Karabiner-Elements.app}"
+KARABINER_MANAGER="${KARABINER_MANAGER:-/Applications/.Karabiner-VirtualHIDDevice-Manager.app/Contents/MacOS/Karabiner-VirtualHIDDevice-Manager}"
+AEROSPACE_APP="${AEROSPACE_APP:-/Applications/AeroSpace.app}"
+BREW_CASK_CHECK_STAMP="${BREW_CASK_CHECK_STAMP:-${XDG_CACHE_HOME:-$HOME/.cache}/dotfiles/karabiner-brew-check}"
+
+finishes() {
+  "$@" &
+  local pid=$!
+  local _
+  for _ in {1..20}; do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      wait "$pid"
+      return $?
+    fi
+    sleep 0.1
+  done
+  kill -9 "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  return 1
+}
+
+brew_refresh_daily() {
+  mkdir -p "$(dirname "$BREW_CASK_CHECK_STAMP")"
+  if [[ -f "$BREW_CASK_CHECK_STAMP" ]]; then
+    local now mtime
+    now="$(date +%s)"
+    mtime="$(stat -f %m "$BREW_CASK_CHECK_STAMP" 2>/dev/null || stat -c %Y "$BREW_CASK_CHECK_STAMP")"
+    if (( now - mtime < 86400 )); then
+      return 0
+    fi
+  fi
+  echo "Refreshing Homebrew metadata..."
+  if brew update; then
+    touch "$BREW_CASK_CHECK_STAMP"
+  else
+    echo "WARN: brew update failed; using the cached cask list"
+  fi
+}
+
+karabiner_driver_ready() {
+  local guidance
+  command -v karabiner_cli >/dev/null 2>&1 || return 1
+  guidance="$(karabiner_cli --show-settings-window-guidance 2>/dev/null || true)"
+  [[ "$guidance" == *'"driver_connected": true'* && "$guidance" == *'"virtual_hid_keyboard_ready": true'* ]]
+}
+
+upgrade_karabiner() {
+  command -v brew >/dev/null 2>&1 || return 0
+  brew list --cask karabiner-elements >/dev/null 2>&1 || return 0
+  brew_refresh_daily
+  local outdated
+  outdated="$(brew outdated --cask --quiet karabiner-elements 2>/dev/null || true)"
+  if [[ -z "$outdated" ]]; then
+    echo "karabiner-elements is current"
+    return 0
+  fi
+  echo "Upgrading karabiner-elements (${outdated})..."
+  echo "  The installer may ask for your password."
+  if ! brew upgrade --cask karabiner-elements; then
+    echo "WARN: karabiner-elements upgrade failed"
+    echo "  Run: brew upgrade --cask karabiner-elements"
+  fi
+}
+
+activate_karabiner() {
+  if [[ ! -d "$KARABINER_APP" ]]; then
+    echo "Karabiner-Elements is not installed"
+    return 0
+  fi
+  upgrade_karabiner
+  if karabiner_driver_ready; then
+    echo "Karabiner virtual keyboard is ready"
+    return 0
+  fi
+  if [[ ! -x "$KARABINER_MANAGER" ]]; then
+    echo "WARN: Karabiner driver manager missing ($KARABINER_MANAGER)"
+    return 0
+  fi
+  echo "Activating Karabiner driver extension..."
+  if ! "$KARABINER_MANAGER" forceActivate; then
+    echo "WARN: Karabiner driver activation failed"
+  fi
+  if karabiner_driver_ready; then
+    echo "Karabiner virtual keyboard is ready"
+    return 0
+  fi
+  open -a "Karabiner-Elements" >/dev/null 2>&1 || true
+  echo "WARN: Karabiner's virtual keyboard is still not loaded."
+  echo "  System Settings → General → Login Items & Extensions:"
+  echo "    enable Karabiner-Elements Privileged Daemons v3"
+  echo "    enable .Karabiner-VirtualHIDDevice-Manager under Driver Extensions"
+}
+
+trust_aerospace_codesign() {
+  if [[ "$IDENTITY" == "-" ]]; then
+    return 0
+  fi
+  if security find-identity -v -p codesigning 2>/dev/null | grep -Fq "$IDENTITY"; then
+    return 0
+  fi
+  local pem
+  pem="$(mktemp)"
+  if ! security find-certificate -c "$IDENTITY" -p "$HOME/Library/Keychains/login.keychain-db" 2>/dev/null \
+    | awk 'BEGIN{n=0} /BEGIN CERTIFICATE/{n++} n==1{print} /END CERTIFICATE/ && n==1{exit}' >"$pem"; then
+    rm -f "$pem"
+    return 0
+  fi
+  if ! grep -q 'BEGIN CERTIFICATE' "$pem"; then
+    rm -f "$pem"
+    return 0
+  fi
+  echo "Trusting ${IDENTITY} for code signing..."
+  if ! security add-trusted-cert -d -r trustRoot -p codeSign \
+    -k "$HOME/Library/Keychains/login.keychain-db" "$pem"; then
+    echo "WARN: could not trust ${IDENTITY}"
+    echo "  Keychain Access → ${IDENTITY} → Get Info → Trust → Code Signing → Always Trust"
+  fi
+  rm -f "$pem"
+}
+
+aerospace_responds() {
+  command -v aerospace >/dev/null 2>&1 || return 1
+  pgrep -f '/AeroSpace.app/Contents/MacOS/AeroSpace' >/dev/null 2>&1 || return 1
+  finishes aerospace list-workspaces --focused >/dev/null 2>&1
+}
+
+activate_aerospace() {
+  if [[ ! -d "$AEROSPACE_APP" ]]; then
+    echo "AeroSpace is not installed"
+    return 0
+  fi
+  trust_aerospace_codesign
+  if aerospace_responds; then
+    echo "AeroSpace is running"
+    return 0
+  fi
+  if pgrep -f '/AeroSpace.app/Contents/MacOS/AeroSpace' >/dev/null 2>&1; then
+    echo "WARN: AeroSpace is running but not responding. Run aerospace-restart."
+    return 0
+  fi
+  echo "Launching AeroSpace..."
+  if ! open -a AeroSpace; then
+    echo "WARN: failed to launch AeroSpace"
+    return 0
+  fi
+  local _
+  for _ in {1..30}; do
+    if aerospace_responds; then
+      echo "AeroSpace is running"
+      return 0
+    fi
+    sleep 0.2
+  done
+  echo "WARN: AeroSpace did not respond."
+  echo "  System Settings → Privacy & Security → Accessibility → enable AeroSpace."
+}
+
+usage() {
+  echo "usage: macos-desktop-activate [karabiner] [aerospace] [aerospace-trust]" >&2
+  echo "  no arguments activates both Karabiner and AeroSpace" >&2
+}
+
+main() {
+  if (($# == 0)); then
+    set -- karabiner aerospace
+  fi
+  local cmd
+  for cmd in "$@"; do
+    case "$cmd" in
+      karabiner) activate_karabiner ;;
+      aerospace) activate_aerospace ;;
+      aerospace-trust) trust_aerospace_codesign ;;
+      -h|--help) usage; exit 0 ;;
+      *)
+        usage
+        exit 1
+        ;;
+    esac
+  done
+}
+
+main "$@"

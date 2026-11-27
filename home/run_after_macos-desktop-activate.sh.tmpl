@@ -1,0 +1,32 @@
+{{ if eq .chezmoi.os "darwin" -}}
+{{ $p := includeTemplate "profile.tpl" . | fromYaml }}
+{{- $f := $p.features -}}
+{{- if or (index $f "karabiner") (index $f "aerospace") -}}
+#!/bin/bash
+set -euo pipefail
+
+# hash: macos-desktop-activate-v1
+# Runs on every apply. chezmoi state migrates with the home directory, so a
+# run_onchange script would not re-fire on the next Mac.
+
+if [[ "${CHEZMOI_CI:-}" == "1" ]]; then
+  echo "CHEZMOI_CI=1; skipping macOS desktop activation"
+  exit 0
+fi
+
+activate="{{ .chezmoi.homeDir }}/.local/bin/macos-desktop-activate"
+if [[ ! -x "$activate" ]]; then
+  echo "WARN: $activate missing"
+  exit 0
+fi
+
+args=()
+{{ if index $f "karabiner" }}
+args+=(karabiner)
+{{ end }}
+{{ if index $f "aerospace" }}
+args+=(aerospace)
+{{ end }}
+"$activate" "${args[@]}"
+{{ end }}
+{{ end }}

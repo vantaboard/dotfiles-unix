@@ -5,7 +5,7 @@
 #!/bin/bash
 set -euo pipefail
 
-# hash: macos-desktop-v7-linearmouse-login
+# hash: macos-desktop-v8-activate
 
 if [[ "${CHEZMOI_CI:-}" == "1" ]]; then
   echo "CHEZMOI_CI=1; skipping macOS desktop installs"
@@ -124,6 +124,20 @@ fi
 
 if [[ -x "$HOME/.local/bin/macos-wallpaper" ]]; then
   "$HOME/.local/bin/macos-wallpaper" || echo "WARN: wallpaper apply failed"
+fi
+
+activate="$HOME/.local/bin/macos-desktop-activate"
+if [[ -x "$activate" ]]; then
+  args=()
+{{ if index $f "karabiner" }}
+  args+=(karabiner)
+{{ end }}
+{{ if index $f "aerospace" }}
+  args+=(aerospace)
+{{ end }}
+  if ((${#args[@]} > 0)); then
+    "$activate" "${args[@]}" || echo "WARN: macOS desktop activation failed"
+  fi
 fi
 
 echo "macOS desktop tools ready"
