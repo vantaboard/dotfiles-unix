@@ -178,7 +178,7 @@ prepare_source() {
   # xxhash turns on objtool's livepatch checksum tool. In this snapshot it
   # calls static functions in check.c, so the tool does not compile. Ubuntu's
   # build chroot leaves it off. Hibernation does not need it.
-  sed -i 's/BUILD_KLP[[:space:]]*:= y/BUILD_KLP := n/' "$src/tools/objtool/Makefile"
+  sed -i 's/^[[:space:]]*HAVE_XXHASH = .*/	HAVE_XXHASH = n/' "$src/tools/objtool/Makefile"
 }
 
 # Match debian/rules: unique basenames, debian.master overriding debian/.
