@@ -1,0 +1,26 @@
+From 625f56eba477249a0eb778a5c2dda5e034ed77e3 Mon Sep 17 00:00:00 2001
+From: Brighten Tompkins <brightenqtompkins@gmail.com>
+Date: Mon, 30 Nov 2026 06:19:37 -0800
+Subject: [PATCH] efi: Size the PCR5 digest without including tpm.h
+
+TPM2_MAX_DIGEST_SIZE is SHA-512's 64 bytes. efi.h is included from the
+decompressor, which cannot pull in tpm.h.
+
+Co-authored-by: Cursor <cursoragent@cursor.com>
+---
+ include/linux/efi.h | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/include/linux/efi.h b/include/linux/efi.h
+index 2e96e04f3..6d79cce6f 100644
+--- a/include/linux/efi.h
++++ b/include/linux/efi.h
+@@ -644,7 +644,7 @@ extern unsigned long __ro_after_init efi_rng_seed;		/* RNG Seed table */
+ struct linux_efi_pcr5_digest {
+ 	u16	hash_alg;	/* TPM_ALG_* of the PCR bank */
+ 	u16	digest_size;
+-	u8	digest[TPM2_MAX_DIGEST_SIZE];
++	u8	digest[64]; /* TPM2_MAX_DIGEST_SIZE, SHA-512. efi.h cannot include tpm.h. */
+ };
+ 
+ struct linux_efi_pcr5_log {
