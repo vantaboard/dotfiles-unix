@@ -204,7 +204,9 @@ configure_kernel() {
     cd "$src"
     scripts/config --file .config -e HIBERNATION_TPM_SIGNATURE
     scripts/config --file .config -d TPM_HIBERNATE_INSECURE
-    if sudo objcopy --dump-section .sbat="$src/ubuntu-sbat.raw" "/boot/vmlinuz-${stock_release}" 2>/dev/null; then
+    # objcopy exits 0 even when the section is absent and it wrote nothing.
+    if sudo objcopy --dump-section .sbat="$src/ubuntu-sbat.raw" "/boot/vmlinuz-${stock_release}" 2>/dev/null \
+      && sudo test -s "$src/ubuntu-sbat.raw"; then
       sudo chown "$USER" "$src/ubuntu-sbat.raw"
       tr -d '\000' < "$src/ubuntu-sbat.raw" > "$src/ubuntu-sbat.csv"
       rm -f "$src/ubuntu-sbat.raw"
