@@ -175,6 +175,10 @@ prepare_source() {
   # a 3-way merge. A shallow clone has no blobs for --3way to use.
   git -C "$src" am --abort >/dev/null 2>&1 || true
   git -C "$src" am "$PATCH_DIR"/*.patch
+  # xxhash turns on objtool's livepatch checksum tool. In this snapshot it
+  # calls static functions in check.c, so the tool does not compile. Ubuntu's
+  # build chroot leaves it off. Hibernation does not need it.
+  sed -i 's/BUILD_KLP[[:space:]]*:= y/BUILD_KLP := n/' "$src/tools/objtool/Makefile"
 }
 
 # Match debian/rules: unique basenames, debian.master overriding debian/.
