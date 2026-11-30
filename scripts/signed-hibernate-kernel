@@ -155,7 +155,7 @@ EOF
 
 install_build_deps() {
   sudo apt-get install -y \
-    build-essential bc bison flex libssl-dev libelf-dev dwarves \
+    build-essential bc bison flex libssl-dev libelf-dev libdw-dev dwarves \
     rsync cpio fakeroot dpkg-dev python3 libncurses-dev \
     rustc rustfmt bindgen clang llvm libclang-dev \
     git openssl sbsigntool mokutil
@@ -290,7 +290,9 @@ cmd_build() {
   log "building $tag with LOCALVERSION=$localversion in $src"
   prepare_source "$tag" "$src"
   configure_kernel "$src" "$release" "$localversion"
-  make -C "$src" -j"$(nproc)" bindeb-pkg LOCALVERSION="$localversion"
+  # bindeb-pkg invokes dpkg-buildpackage -j1; debian/rules reads this.
+  DEB_BUILD_OPTIONS="parallel=$(nproc)" \
+    make -C "$src" -j"$(nproc)" bindeb-pkg LOCALVERSION="$localversion"
 
   local image_deb headers_deb built
   built="$(<"$src/ubuntu-sighib-release")"
