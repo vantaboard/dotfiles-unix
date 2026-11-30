@@ -206,8 +206,17 @@ configure_kernel() {
   cp "/boot/config-${stock_release}" "$src/.config"
   (
     cd "$src"
-    scripts/config --file .config -e HIBERNATION_TPM_SIGNATURE
-    scripts/config --file .config -d TPM_HIBERNATE_INSECURE
+    # -e does not enable dependencies. HIBERNATION_TPM_SIGNATURE needs the
+    # kernel NV index, the EFI PCR5 proof, TPM HMAC sessions, and the
+    # kernel signing key. olddefconfig drops the option if any of those
+    # are off.
+    scripts/config --file .config \
+      -e TCG_TPM_KERNEL_NVINDEX \
+      -e KERNEL_TPM_SECURITY \
+      -e TCG_TPM2_HMAC \
+      -e TCG_TPM2_KERNEL_KEY \
+      -e HIBERNATION_TPM_SIGNATURE \
+      -d TPM_HIBERNATE_INSECURE
     # objcopy exits 0 even when the section is absent and it wrote nothing.
     if sudo objcopy --dump-section .sbat="$src/ubuntu-sbat.raw" "/boot/vmlinuz-${stock_release}" 2>/dev/null \
       && sudo test -s "$src/ubuntu-sbat.raw"; then
@@ -239,6 +248,14 @@ configure_kernel() {
     scripts/config --file .config --set-str SYSTEM_TRUSTED_KEYS "$PWD/ubuntu-certs/canonical-certs.pem"
     scripts/config --file .config --set-str SYSTEM_REVOCATION_KEYS "$PWD/ubuntu-certs/canonical-revoked-certs.pem"
     make olddefconfig
+    if ! grep -q '^CONFIG_HIBERNATION_TPM_SIGNATURE=y$' .config; then
+      echo "signed-hibernate: CONFIG_HIBERNATION_TPM_SIGNATURE did not stay enabled" >&2
+      exit 1
+    fi
+    if grep -q '^CONFIG_TPM_HIBERNATE_INSECURE=y$' .config; then
+      echo "signed-hibernate: CONFIG_TPM_HIBERNATE_INSECURE must stay off" >&2
+      exit 1
+    fi
     # Makefile SUBLEVEL is the upstream version (7.0.14 here). Ubuntu's
     # package name 7.0.0-44-generic comes from debian packaging, which
     # bindeb-pkg does not apply. LOCALVERSION adds the ABI and -sighib so
