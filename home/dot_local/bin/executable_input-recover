@@ -1,6 +1,9 @@
 #!/bin/bash
 # Re-attach dock hotplugged pointer devices sway missed at session start.
 set -euo pipefail
+# comm requires byte-order sorting; locale collation mis-sorts names with
+# leading spaces ("  mini keyboard Mouse") and reports present devices missing.
+export LC_ALL=C
 
 SWAY_BIN="${SWAY_BIN:-swaymsg}"
 LOG_TAG="input-recover"
@@ -53,24 +56,12 @@ rebind_dock_usb() {
   done
 }
 
-reload_udev() {
-  udevadm info --cleanup-db 2>/dev/null || true
-  udevadm control --reload-rules 2>/dev/null || true
-  if command -v systemctl >/dev/null 2>&1; then
-    systemctl restart systemd-udevd 2>/dev/null || true
-  fi
-  udevadm trigger --subsystem-match=input --action=change 2>/dev/null || true
-  sleep 2
-}
-
 recover_inputs() {
   local missing ev
   missing="$(missing_pointers || true)"
   [[ -n "$missing" ]] || return 0
 
   log "missing pointers in sway: $(echo "$missing" | tr '\n' ' ')"
-
-  reload_udev
 
   if [[ -w /sys/bus/usb/drivers/usb/unbind ]]; then
     rebind_dock_usb "$DOCK_HUB_USB"
@@ -82,10 +73,10 @@ recover_inputs() {
   sleep 2
   missing="$(missing_pointers || true)"
   if [[ -n "$missing" ]]; then
-    log "still missing; restarting udev and rebinding dock USB"
+    # Never restart udevd or --cleanup-db here: that strips udev properties
+    # from every input device, including keyd's virtual keyboard.
+    log "still missing; rebinding dock USB again"
     if command -v sudo >/dev/null 2>&1; then
-      sudo -n systemctl restart systemd-udevd 2>/dev/null || true
-      sudo -n udevadm info --cleanup-db 2>/dev/null || true
       sudo -n "$0" --rebind-usb "$DOCK_HUB_USB" 2>/dev/null || true
     fi
     sleep 3
