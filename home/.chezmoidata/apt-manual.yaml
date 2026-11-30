@@ -1477,6 +1477,9 @@ apt_manual:
     nvidia-driver-595-open:
       status: install
       first_seen: "2026-06-14"
+    nvidia-dkms-595-open:
+      status: install
+      first_seen: "2026-11-30"
     obconf:
       status: install
       first_seen: "2026-06-14"

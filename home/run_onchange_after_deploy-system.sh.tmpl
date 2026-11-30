@@ -32,6 +32,7 @@ SOURCE="{{ .chezmoi.sourceDir }}/system"
 # hash: {{ include "system/bin/iwlwifi-recover" | sha256sum }}
 # hash: {{ include "system/systemd/iwlwifi-recover.service" | sha256sum }}
 # hash: {{ include "system/systemd-sleep/iwlwifi-recover" | sha256sum }}
+# hash: {{ include "system/kernel/postinst.d/zz-sign-sighib" | sha256sum }}
 
 deploy_file() {
   local src="$1"
@@ -356,6 +357,37 @@ if has_deploy hibernate && [[ -d /etc/default/grub.d ]] && command -v update-gru
       echo "hibernate: resume=UUID=$root_uuid resume_offset=$swap_offset configured; reboot to enable"
     fi
     fi
+  fi
+fi
+
+if has_deploy signed_hibernate; then
+  deploy_file "$SOURCE/kernel/postinst.d/zz-sign-sighib" \
+    /etc/kernel/postinst.d/zz-sign-sighib 755
+  shopt -s nullglob
+  sighib_images=(/boot/vmlinuz-*-sighib)
+  shopt -u nullglob
+  sighib_drop=/etc/default/grub.d/98-sighib-default.cfg
+  if [[ ${#sighib_images[@]} -eq 0 ]]; then
+    if [[ -f "$sighib_drop" ]] && grep -q 'Deployed by chezmoi (signed-hibernate)' "$sighib_drop"; then
+      sudo rm -f "$sighib_drop"
+      sudo update-grub 2>/dev/null || true
+    fi
+  else
+    for sighib_image in "${sighib_images[@]}"; do
+      sudo /etc/kernel/postinst.d/zz-sign-sighib "${sighib_image#/boot/vmlinuz-}"
+    done
+    sighib_latest="$(printf '%s\n' "${sighib_images[@]}" | sed 's|/boot/vmlinuz-||' | sort -V | tail -1)"
+    TMP_SIGHIB="$(mktemp)"
+    cat >"$TMP_SIGHIB" <<EOF
+# Deployed by chezmoi (signed-hibernate). Boot the newest TPM-signed
+# hibernation kernel. The stock generic entries stay in the submenu.
+GRUB_DEFAULT="Advanced options for Ubuntu>Ubuntu, with Linux ${sighib_latest}"
+EOF
+    if ! sudo cmp -s "$TMP_SIGHIB" "$sighib_drop"; then
+      deploy_file "$TMP_SIGHIB" "$sighib_drop"
+      sudo update-grub 2>/dev/null || true
+    fi
+    rm -f "$TMP_SIGHIB"
   fi
 fi
 

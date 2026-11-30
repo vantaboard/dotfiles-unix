@@ -1,0 +1,33 @@
+#!/bin/sh
+# Sign *-sighib kernels with the kernel MOK so shim accepts them.
+# Installed as /etc/kernel/postinst.d/zz-sign-sighib, which sorts before
+# zz-update-grub. Stock generic kernels are left alone.
+set -eu
+
+version="${1:-}"
+case "$version" in
+  *-sighib) ;;
+  *) exit 0 ;;
+esac
+
+mok_dir=/var/lib/shim-signed/mok-kernel
+key="$mok_dir/MOK.priv"
+cert="$mok_dir/MOK.pem"
+image="/boot/vmlinuz-$version"
+
+if [ ! -f "$key" ] || [ ! -f "$cert" ] || [ ! -f "$image" ]; then
+  echo "zz-sign-sighib: missing $key or $image" >&2
+  exit 1
+fi
+
+if sbverify --cert "$cert" "$image" >/dev/null 2>&1; then
+  exit 0
+fi
+
+tmp="$(mktemp)"
+trap 'rm -f "$tmp"' EXIT
+sbsign --key "$key" --cert "$cert" --output "$tmp" "$image"
+# sbsign refuses to replace its input, and /boot is not writable by mktemp.
+cat "$tmp" > "$image"
+sbverify --cert "$cert" "$image" >/dev/null
+echo "zz-sign-sighib: signed $image"
