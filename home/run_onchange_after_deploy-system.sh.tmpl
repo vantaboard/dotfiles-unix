@@ -288,7 +288,16 @@ if has_deploy hibernate && [[ -d /etc/default/grub.d ]] && command -v update-gru
   if [[ -z "$swap_file" ]]; then
     echo "hibernate: no swap file active; skipping resume configuration"
   else
-    root_uuid="$(findmnt -no UUID -T /)"
+    root_uuid="$(findmnt -no UUID -T / 2>/dev/null || true)"
+    if [[ -z "$root_uuid" ]]; then
+      root_src="$(findmnt -no SOURCE -T / 2>/dev/null || true)"
+      if [[ -n "$root_src" ]]; then
+        root_uuid="$(sudo blkid -s UUID -o value "$root_src" 2>/dev/null || true)"
+      fi
+    fi
+    if [[ -z "$root_uuid" ]]; then
+      echo "hibernate: could not determine root filesystem UUID; not writing resume=UUID=" >&2
+    else
     # The kernel needs the swap file's first physical block to find the image.
     # filefrag reports it in filesystem blocks, which on ext4 matches the
     # page-sized units resume_offset expects. It changes every time the file is
@@ -345,6 +354,7 @@ if has_deploy hibernate && [[ -d /etc/default/grub.d ]] && command -v update-gru
 
     if (( changed )); then
       echo "hibernate: resume=UUID=$root_uuid resume_offset=$swap_offset configured; reboot to enable"
+    fi
     fi
   fi
 fi
