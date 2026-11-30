@@ -1,0 +1,224 @@
+From 62ff5a454449fefa5eaf0c120f13d46a3af663af Mon Sep 17 00:00:00 2001
+From: Brighten Tompkins <brightenqtompkins@gmail.com>
+Date: Mon, 30 Nov 2026 05:57:00 -0800
+Subject: [PATCH 07/18] tpm: Add in-kernel support for reading NV indices
+
+tpm2_nv_read() uses the current stack tpm_buf API. An active audit
+session is reused (-EBUSY from tpm2_start_auth_session).
+
+Signed-off-by: Matthew Garrett <matthewg@nvidia.com>
+Co-authored-by: Cursor <cursoragent@cursor.com>
+---
+ drivers/char/tpm/tpm-interface.c |  36 ++++++++++
+ drivers/char/tpm/tpm.h           |   2 +
+ drivers/char/tpm/tpm2-cmd.c      | 110 +++++++++++++++++++++++++++++++
+ include/linux/tpm.h              |   8 +++
+ 4 files changed, 156 insertions(+)
+
+diff --git a/drivers/char/tpm/tpm-interface.c b/drivers/char/tpm/tpm-interface.c
+index f745a0989..1d1adf2f6 100644
+--- a/drivers/char/tpm/tpm-interface.c
++++ b/drivers/char/tpm/tpm-interface.c
+@@ -358,6 +358,42 @@ int tpm_pcr_read(struct tpm_chip *chip, u32 pcr_idx,
+ }
+ EXPORT_SYMBOL_GPL(tpm_pcr_read);
+ 
++/**
++ * tpm_nv_read - read data from a TPM 2.0 NV index
++ * @chip:	a &struct tpm_chip instance
++ * @nv_index:	the NV index to read
++ * @auth_handle: the handle authorizing the read: @nv_index itself, or
++ *		the owner or platform hierarchy, depending on the index's
++ *		attributes.  Its auth value must be empty.
++ * @offset:	offset within the NV index to start reading at
++ * @data:	buffer to receive the data
++ * @len:	number of bytes to read
++ *
++ * Return: same as with tpm_transmit_cmd()
++ */
++int tpm_nv_read(struct tpm_chip *chip, u32 nv_index, u32 auth_handle,
++		u16 offset, u8 *data, u16 len)
++{
++	int rc;
++
++	if (!chip)
++		return -ENODEV;
++
++	rc = tpm_try_get_ops(chip);
++	if (rc)
++		return rc;
++
++	if (chip->flags & TPM_CHIP_FLAG_TPM2)
++		rc = tpm2_nv_read(chip, nv_index, auth_handle, offset, data,
++				  len);
++	else
++		rc = -EOPNOTSUPP;
++
++	tpm_put_ops(chip);
++	return rc;
++}
++EXPORT_SYMBOL_GPL(tpm_nv_read);
++
+ /**
+  * tpm_pcr_extend - extend a PCR value in SHA1 bank.
+  * @chip:	a &struct tpm_chip instance, %NULL for the default chip
+diff --git a/drivers/char/tpm/tpm.h b/drivers/char/tpm/tpm.h
+index e82f3011b..a5f7bcda3 100644
+--- a/drivers/char/tpm/tpm.h
++++ b/drivers/char/tpm/tpm.h
+@@ -293,6 +293,8 @@ int tpm2_pcr_read(struct tpm_chip *chip, u32 pcr_idx,
+ int tpm2_pcr_extend(struct tpm_chip *chip, u32 pcr_idx,
+ 		    struct tpm_digest *digests);
+ int tpm2_get_random(struct tpm_chip *chip, u8 *dest, size_t max);
++int tpm2_nv_read(struct tpm_chip *chip, u32 nv_index, u32 auth_handle,
++		 u16 offset, u8 *data, u16 len);
+ ssize_t tpm2_get_tpm_pt(struct tpm_chip *chip, u32 property_id,
+ 			u32 *value, const char *desc);
+ 
+diff --git a/drivers/char/tpm/tpm2-cmd.c b/drivers/char/tpm/tpm2-cmd.c
+index 685c45bc0..e42dd426d 100644
+--- a/drivers/char/tpm/tpm2-cmd.c
++++ b/drivers/char/tpm/tpm2-cmd.c
+@@ -340,6 +340,116 @@ int tpm2_get_random(struct tpm_chip *chip, u8 *dest, size_t max)
+ 	return err;
+ }
+ 
++/* Minimum MAX_NV_BUFFER_SIZE required by the PC Client TPM profile */
++#define TPM2_NV_BUFFER_MIN	512
++
++/**
++ * tpm2_nv_read() - read data from an NV index
++ * @chip:	TPM chip to use
++ * @nv_index:	the NV index to read
++ * @auth_handle: the handle authorizing the read, which must have an empty
++ *		auth value
++ * @offset:	offset within the NV index to start reading at
++ * @data:	buffer to receive the data
++ * @len:	number of bytes to read
++ *
++ * Reads are split into chunks no larger than the TPM's NV buffer.  When
++ * HMAC sessions are enabled the read is integrity protected and the
++ * response encrypted.  If an audit session is active it is used, so the
++ * reads are recorded in its log.
++ *
++ * Return: same as with tpm_transmit_cmd()
++ */
++int tpm2_nv_read(struct tpm_chip *chip, u32 nv_index, u32 auth_handle,
++		 u16 offset, u8 *data, u16 len)
++{
++	struct tpm_buf buf;
++	u32 chunk_max;
++	off_t off;
++	int rc;
++
++	if ((u32)offset + len > U16_MAX + 1)
++		return -EINVAL;
++
++	if (tpm2_get_tpm_pt(chip, TPM2_PT_NV_BUFFER_MAX, &chunk_max, NULL) ||
++	    !chunk_max)
++		chunk_max = TPM2_NV_BUFFER_MIN;
++
++	rc = tpm2_start_auth_session(chip, false);
++	/* -EBUSY means an audit session is active, which we can use */
++	if (rc && rc != -EBUSY)
++		return rc;
++
++	rc = tpm_buf_init(&buf, 0, 0);
++	if (rc) {
++		tpm2_end_auth_session(chip);
++		return rc;
++	}
++
++	while (len) {
++		u16 chunk = min_t(u32, len, chunk_max);
++		u16 size;
++
++		tpm_buf_reset(&buf, TPM2_ST_SESSIONS, TPM2_CC_NV_READ);
++
++		/* these end the session on failure */
++		rc = tpm_buf_append_name(chip, &buf, auth_handle, NULL);
++		if (rc)
++			goto out_session;
++		rc = tpm_buf_append_name(chip, &buf, nv_index, NULL);
++		if (rc)
++			goto out_session;
++
++		tpm_buf_append_hmac_session(chip, &buf, TPM2_SA_ENCRYPT |
++					    TPM2_SA_CONTINUE_SESSION, NULL, 0);
++		tpm_buf_append_u16(&buf, chunk);
++		tpm_buf_append_u16(&buf, offset);
++
++		rc = tpm_buf_fill_hmac_session(chip, &buf);
++		if (rc)
++			goto out_session;
++
++		rc = tpm_transmit_cmd(chip, &buf, 0, "attempting to read NV index");
++		rc = tpm_buf_check_hmac_response(chip, &buf, rc);
++		if (rc) {
++			/*
++			 * A TPM error such as a missing index leaves the
++			 * session usable, so only end it on a system error.
++			 */
++			if (rc < 0)
++				tpm2_end_auth_session(chip);
++			tpm_buf_destroy(&buf);
++			return rc;
++		}
++
++		/* skip the parameter size */
++		off = TPM_HEADER_SIZE + sizeof(u32);
++		if (tpm_buf_length(&buf) < off + sizeof(u16))
++			goto err_short;
++		size = get_unaligned_be16(&buf.data[off]);
++		off += sizeof(u16);
++		if (size != chunk || tpm_buf_length(&buf) < off + size)
++			goto err_short;
++
++		memcpy(data, &buf.data[off], size);
++		data += size;
++		offset += size;
++		len -= size;
++	}
++
++	tpm_buf_destroy(&buf);
++	return 0;
++
++err_short:
++	/* the response passed the HMAC check, so the session is still valid */
++	dev_err(&chip->dev, "short NV read response\n");
++	tpm_buf_destroy(&buf);
++	return -EIO;
++out_session:
++	tpm_buf_destroy(&buf);
++	return rc;
++}
++
+ /**
+  * tpm2_flush_context() - execute a TPM2_FlushContext command
+  * @chip:	TPM chip to use
+diff --git a/include/linux/tpm.h b/include/linux/tpm.h
+index b28cc2481..131ea0379 100644
+--- a/include/linux/tpm.h
++++ b/include/linux/tpm.h
+@@ -500,6 +500,8 @@ extern int tpm_pcr_read(struct tpm_chip *chip, u32 pcr_idx,
+ extern int tpm_pcr_extend(struct tpm_chip *chip, u32 pcr_idx,
+ 			  struct tpm_digest *digests);
+ extern int tpm_get_random(struct tpm_chip *chip, u8 *data, size_t max);
++extern int tpm_nv_read(struct tpm_chip *chip, u32 nv_index, u32 auth_handle,
++		       u16 offset, u8 *data, u16 len);
+ extern struct tpm_chip *tpm_default_chip(void);
+ void tpm2_flush_context(struct tpm_chip *chip, u32 handle);
+ int tpm2_find_hash_alg(unsigned int crypto_id);
+@@ -535,6 +537,12 @@ static inline int tpm_get_random(struct tpm_chip *chip, u8 *data, size_t max)
+ 	return -ENODEV;
+ }
+ 
++static inline int tpm_nv_read(struct tpm_chip *chip, u32 nv_index,
++			      u32 auth_handle, u16 offset, u8 *data, u16 len)
++{
++	return -ENODEV;
++}
++
+ static inline struct tpm_chip *tpm_default_chip(void)
+ {
+ 	return NULL;

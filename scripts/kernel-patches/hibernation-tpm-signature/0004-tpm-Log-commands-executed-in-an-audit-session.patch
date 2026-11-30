@@ -1,0 +1,224 @@
+From 98f44bb86c1f0c4ef59366fbdfaccdd2f42bbf18 Mon Sep 17 00:00:00 2001
+From: Brighten Tompkins <brightenqtompkins@gmail.com>
+Date: Mon, 30 Nov 2026 05:55:19 -0800
+Subject: [PATCH 04/18] tpm: Log commands executed in an audit session
+
+Signed-off-by: Matthew Garrett <matthewg@nvidia.com>
+---
+ drivers/char/tpm/tpm-chip.c      |  2 +-
+ drivers/char/tpm/tpm.h           |  1 +
+ drivers/char/tpm/tpm2-sessions.c | 98 +++++++++++++++++++++++++++++++-
+ include/linux/tpm.h              | 17 ++++++
+ 4 files changed, 115 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/char/tpm/tpm-chip.c b/drivers/char/tpm/tpm-chip.c
+index 12b7394b3..cb10f2d1e 100644
+--- a/drivers/char/tpm/tpm-chip.c
++++ b/drivers/char/tpm/tpm-chip.c
+@@ -247,7 +247,7 @@ static void tpm_dev_release(struct device *dev)
+ 	kfree(chip->work_space.context_buf);
+ 	kfree(chip->work_space.session_buf);
+ #ifdef CONFIG_TCG_TPM2_HMAC
+-	kfree_sensitive(chip->auth);
++	tpm2_free_auth(chip->auth);
+ #endif
+ 	kfree(chip);
+ }
+diff --git a/drivers/char/tpm/tpm.h b/drivers/char/tpm/tpm.h
+index 87d68ddf2..04e040b60 100644
+--- a/drivers/char/tpm/tpm.h
++++ b/drivers/char/tpm/tpm.h
+@@ -324,6 +324,7 @@ void tpm_dev_common_exit(void);
+ 
+ #ifdef CONFIG_TCG_TPM2_HMAC
+ int tpm2_sessions_init(struct tpm_chip *chip);
++void tpm2_free_auth(struct tpm2_auth *auth);
+ #else
+ static inline int tpm2_sessions_init(struct tpm_chip *chip)
+ {
+diff --git a/drivers/char/tpm/tpm2-sessions.c b/drivers/char/tpm/tpm2-sessions.c
+index bc30be9e4..57826a7de 100644
+--- a/drivers/char/tpm/tpm2-sessions.c
++++ b/drivers/char/tpm/tpm2-sessions.c
+@@ -131,6 +131,13 @@ struct tpm2_auth {
+ 	u8 attrs;
+ 	/* set TPM2_SA_AUDIT on every command using this session */
+ 	bool audit;
++	/*
++	 * Log of every successfully executed command in an audit
++	 * session.
++	 */
++	struct tpm2_audit_entry *audit_log;
++	unsigned int audit_log_len;
++	unsigned int audit_log_size;
+ 	__be32 ordinal;
+ 
+ 	/*
+@@ -143,6 +150,42 @@ struct tpm2_auth {
+ };
+ 
+ #ifdef CONFIG_TCG_TPM2_HMAC
++void tpm2_free_auth(struct tpm2_auth *auth)
++{
++	if (!auth)
++		return;
++
++	kfree(auth->audit_log);
++	kfree_sensitive(auth);
++}
++
++/*
++ * Make room for the entry describing the command about to be sent.
++ */
++static int tpm2_audit_log_reserve(struct tpm2_auth *auth)
++{
++	struct tpm2_audit_entry *log;
++	unsigned int size;
++
++	if (auth->audit_log_len < auth->audit_log_size)
++		return 0;
++
++	size = auth->audit_log_size ? auth->audit_log_size * 2 : 8;
++	log = kcalloc(size, sizeof(*log), GFP_KERNEL);
++	if (!log)
++		return -ENOMEM;
++
++	if (auth->audit_log) {
++		memcpy(log, auth->audit_log,
++		       auth->audit_log_len * sizeof(*log));
++		kfree_sensitive(auth->audit_log);
++	}
++	auth->audit_log = log;
++	auth->audit_log_size = size;
++
++	return 0;
++}
++
+ /*
+  * Name Size based on TPM algorithm (assumes no hash bigger than 255)
+  */
+@@ -737,6 +780,15 @@ int tpm_buf_fill_hmac_session(struct tpm_chip *chip, struct tpm_buf *buf)
+ 			      tpm_buf_length(buf) - offset_s);
+ 	sha256_final(&sctx, cphash);
+ 
++	if (auth->audit) {
++		ret = tpm2_audit_log_reserve(auth);
++		if (ret)
++			goto err;
++
++		memcpy(auth->audit_log[auth->audit_log_len].cphash, cphash,
++		       sizeof(cphash));
++	}
++
+ 	/* now calculate the hmac */
+ 	hmac_sha256_init_usingrawkey(&hctx, auth->session_key,
+ 				     sizeof(auth->session_key) +
+@@ -860,6 +912,18 @@ int tpm_buf_check_hmac_response(struct tpm_chip *chip, struct tpm_buf *buf,
+ 	sha256_update(&sctx, &buf->data[offset_p], parm_len);
+ 	sha256_final(&sctx, rphash);
+ 
++	/*
++	 * The TPM extends the audit digest for every successful
++	 * command, so log it even if the HMAC check below fails: a
++	 * tampered response will then show up as an audit digest
++	 * mismatch.
++	 */
++	if (auth->audit) {
++		memcpy(auth->audit_log[auth->audit_log_len].rphash, rphash,
++		       sizeof(rphash));
++		auth->audit_log_len++;
++	}
++
+ 	/* now calculate the hmac */
+ 	hmac_sha256_init_usingrawkey(&hctx, auth->session_key,
+ 				     sizeof(auth->session_key) +
+@@ -902,7 +966,7 @@ int tpm_buf_check_hmac_response(struct tpm_chip *chip, struct tpm_buf *buf,
+ 			/* manually close the session if it wasn't consumed */
+ 			tpm2_flush_context(chip, auth->handle);
+ 
+-		kfree_sensitive(auth);
++		tpm2_free_auth(auth);
+ 		chip->auth = NULL;
+ 	} else {
+ 		/* reset for next use  */
+@@ -931,11 +995,41 @@ void tpm2_end_auth_session(struct tpm_chip *chip)
+ 		return;
+ 
+ 	tpm2_flush_context(chip, auth->handle);
+-	kfree_sensitive(auth);
++	tpm2_free_auth(auth);
+ 	chip->auth = NULL;
+ }
+ EXPORT_SYMBOL(tpm2_end_auth_session);
+ 
++/**
++ * tpm2_get_audit_log() - retrieve the log of an audit session
++ * @chip: the TPM chip structure
++ * @log: set to the array of log entries
++ *
++ * Each entry holds the cpHash and rpHash of one successfully executed
++ * command, in the order in which they were executed.  This is the
++ * information needed to recompute the session audit digest:
++ *
++ *	digest_new := SHA256(digest_old || cpHash || rpHash)
++ *
++ * The log is owned by the session and is only valid until the session
++ * is ended or another command is sent using it.
++ *
++ * Returns: the number of entries in the log, or -EINVAL if there is no
++ * active audit session.
++ */
++int tpm2_get_audit_log(struct tpm_chip *chip,
++		       const struct tpm2_audit_entry **log)
++{
++	struct tpm2_auth *auth = chip->auth;
++
++	if (!auth || !auth->audit)
++		return -EINVAL;
++
++	*log = auth->audit_log;
++	return auth->audit_log_len;
++}
++EXPORT_SYMBOL(tpm2_get_audit_log);
++
+ static int tpm2_parse_start_auth_session(struct tpm2_auth *auth,
+ 					 struct tpm_buf *buf)
+ {
+diff --git a/include/linux/tpm.h b/include/linux/tpm.h
+index 141759ab6..9adf3616e 100644
+--- a/include/linux/tpm.h
++++ b/include/linux/tpm.h
+@@ -553,9 +553,21 @@ void tpm_buf_append_hmac_session(struct tpm_chip *chip, struct tpm_buf *buf,
+ void tpm_buf_append_auth(struct tpm_chip *chip, struct tpm_buf *buf,
+ 			 u8 *passphrase, int passphraselen);
+ 
++/**
++ * struct tpm2_audit_entry - a command executed in an audit session
++ * @cphash: SHA256 command parameter hash (cpHash)
++ * @rphash: SHA256 response parameter hash (rpHash)
++ */
++struct tpm2_audit_entry {
++	u8 cphash[SHA256_DIGEST_SIZE];
++	u8 rphash[SHA256_DIGEST_SIZE];
++};
++
+ #ifdef CONFIG_TCG_TPM2_HMAC
+ 
+ int tpm2_start_auth_session(struct tpm_chip *chip, bool audit);
++int tpm2_get_audit_log(struct tpm_chip *chip,
++		       const struct tpm2_audit_entry **log);
+ int tpm_buf_fill_hmac_session(struct tpm_chip *chip, struct tpm_buf *buf);
+ int tpm_buf_check_hmac_response(struct tpm_chip *chip, struct tpm_buf *buf,
+ 				int rc);
+@@ -571,6 +583,11 @@ static inline int tpm2_start_auth_session(struct tpm_chip *chip,
+ static inline void tpm2_end_auth_session(struct tpm_chip *chip)
+ {
+ }
++static inline int tpm2_get_audit_log(struct tpm_chip *chip,
++				     const struct tpm2_audit_entry **log)
++{
++	return -EOPNOTSUPP;
++}
+ 
+ static inline int tpm_buf_fill_hmac_session(struct tpm_chip *chip,
+ 					    struct tpm_buf *buf)

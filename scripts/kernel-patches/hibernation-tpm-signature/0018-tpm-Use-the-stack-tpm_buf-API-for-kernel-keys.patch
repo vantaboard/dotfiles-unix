@@ -1,0 +1,465 @@
+From 1467f611c6c5d22dd4382557cfeb71e6f58f31ab Mon Sep 17 00:00:00 2001
+From: Brighten Tompkins <brightenqtompkins@gmail.com>
+Date: Mon, 30 Nov 2026 06:01:41 -0800
+Subject: [PATCH 18/18] tpm: Use the stack tpm_buf API for kernel keys
+
+Backport fix for Ubuntu 7.0: tpm_buf_init() allocates the buffer, handles
+are counted by tpm_buf_append_handle(chip, ...), and overflow is
+TPM_BUF_OVERFLOW.
+
+Co-authored-by: Cursor <cursoragent@cursor.com>
+---
+ drivers/char/tpm/tpm2-ak.c         | 131 +++++++++++++++--------------
+ drivers/char/tpm/tpm2-kernel-key.c | 108 +++++++++++++-----------
+ 2 files changed, 126 insertions(+), 113 deletions(-)
+
+diff --git a/drivers/char/tpm/tpm2-ak.c b/drivers/char/tpm/tpm2-ak.c
+index 18968c8d2..a8a468c64 100644
+--- a/drivers/char/tpm/tpm2-ak.c
++++ b/drivers/char/tpm/tpm2-ak.c
+@@ -63,85 +63,85 @@ static int tpm2_parse_kernel_ak_public(struct tpm2_rsp *r, u8 *x, u8 *y)
+  */
+ int tpm2_create_kernel_ak(struct tpm_chip *chip, u32 *handle, u8 *x, u8 *y)
+ {
+-	struct tpm_buf *template __free(kfree) = NULL;
+-	struct tpm_buf *buf __free(kfree) = NULL;
++	struct tpm_buf template, buf;
+ 	u8 ak_x[EC_PT_SZ], ak_y[EC_PT_SZ];
+ 	struct tpm2_rsp r;
+ 	u32 ak;
+ 	int rc;
+ 
+-	buf = kzalloc(TPM_BUFSIZE, GFP_KERNEL);
+-	if (!buf)
+-		return -ENOMEM;
+-
+-	template = kzalloc(TPM_BUFSIZE, GFP_KERNEL);
+-	if (!template)
+-		return -ENOMEM;
+-
+-	tpm_buf_init(buf, TPM_BUFSIZE);
+-	tpm_buf_reset(buf, TPM2_ST_SESSIONS, TPM2_CC_CREATE_PRIMARY);
+-	tpm_buf_init_sized(template, TPM_BUFSIZE);
++	rc = tpm_buf_init(&buf, TPM2_ST_SESSIONS, TPM2_CC_CREATE_PRIMARY);
++	if (rc)
++		return rc;
++	rc = tpm_buf_init_sized(&template);
++	if (rc) {
++		tpm_buf_destroy(&buf);
++		return rc;
++	}
+ 
+ 	/* key type */
+-	tpm_buf_append_u16(template, TPM_ALG_ECC);
++	tpm_buf_append_u16(&template, TPM_ALG_ECC);
+ 	/* name algorithm */
+-	tpm_buf_append_u16(template, TPM_ALG_SHA256);
++	tpm_buf_append_u16(&template, TPM_ALG_SHA256);
+ 	/* object properties */
+-	tpm_buf_append_u32(template, TPM2_OA_KERNEL_AK);
++	tpm_buf_append_u32(&template, TPM2_OA_KERNEL_AK);
+ 	/* auth policy (empty) */
+-	tpm_buf_append_u16(template, 0);
++	tpm_buf_append_u16(&template, 0);
+ 	/* symmetric algorithm (none for a signing key) */
+-	tpm_buf_append_u16(template, TPM_ALG_NULL);
++	tpm_buf_append_u16(&template, TPM_ALG_NULL);
+ 	/* signing scheme */
+-	tpm_buf_append_u16(template, TPM_ALG_ECDSA);
+-	tpm_buf_append_u16(template, TPM_ALG_SHA256);
++	tpm_buf_append_u16(&template, TPM_ALG_ECDSA);
++	tpm_buf_append_u16(&template, TPM_ALG_SHA256);
+ 	/* ECC curve */
+-	tpm_buf_append_u16(template, TPM2_ECC_NIST_P256);
++	tpm_buf_append_u16(&template, TPM2_ECC_NIST_P256);
+ 	/* KDF scheme */
+-	tpm_buf_append_u16(template, TPM_ALG_NULL);
++	tpm_buf_append_u16(&template, TPM_ALG_NULL);
+ 	/* unique: the fixed seed as X, empty Y */
+-	tpm_buf_append_u16(template, sizeof(tpm2_kernel_ak_seed));
+-	tpm_buf_append(template, tpm2_kernel_ak_seed,
++	tpm_buf_append_u16(&template, sizeof(tpm2_kernel_ak_seed));
++	tpm_buf_append(&template, tpm2_kernel_ak_seed,
+ 		       sizeof(tpm2_kernel_ak_seed));
+-	tpm_buf_append_u16(template, 0);
++	tpm_buf_append_u16(&template, 0);
+ 
+ 	/* primary handle */
+-	tpm_buf_append_handle(buf, TPM2_RH_OWNER);
+-	tpm_buf_append_auth(chip, buf, NULL, 0);
++	tpm_buf_append_handle(chip, &buf, TPM2_RH_OWNER);
++	tpm_buf_append_auth(chip, &buf, NULL, 0);
+ 
+ 	/* sensitive create: empty auth and data */
+-	tpm_buf_append_u16(buf, 4);
+-	tpm_buf_append_u16(buf, 0);
+-	tpm_buf_append_u16(buf, 0);
++	tpm_buf_append_u16(&buf, 4);
++	tpm_buf_append_u16(&buf, 0);
++	tpm_buf_append_u16(&buf, 0);
+ 
+ 	/* the public template */
+-	tpm_buf_append(buf, template->data, template->length);
++	tpm_buf_append(&buf, template.data, template.length);
+ 
+ 	/* outside info (empty) */
+-	tpm_buf_append_u16(buf, 0);
++	tpm_buf_append_u16(&buf, 0);
+ 
+ 	/* creation PCR (none) */
+-	tpm_buf_append_u32(buf, 0);
++	tpm_buf_append_u32(&buf, 0);
+ 
+-	if (buf->flags & TPM_BUF_INVALID || template->flags & TPM_BUF_INVALID)
+-		return -EINVAL;
++	if (buf.flags & TPM_BUF_OVERFLOW || template.flags & TPM_BUF_OVERFLOW) {
++		rc = -EINVAL;
++		goto out;
++	}
+ 
+-	rc = tpm_transmit_cmd(chip, buf, 0, "creating kernel AK");
++	rc = tpm_transmit_cmd(chip, &buf, 0, "creating kernel AK");
+ 	if (rc)
+-		return rc;
++		goto out;
+ 
+-	tpm2_rsp_init(&r, buf);
++	tpm2_rsp_init(&r, &buf);
+ 	ak = tpm2_rsp_u32(&r);
+ 	/* parameterSize */
+ 	tpm2_rsp_u32(&r);
+-	if (r.err)
+-		return -EINVAL;
++	if (r.err) {
++		rc = -EINVAL;
++		goto out;
++	}
+ 
+ 	rc = tpm2_parse_kernel_ak_public(&r, ak_x, ak_y);
+ 	if (rc) {
+ 		dev_err(&chip->dev, "unexpected kernel AK public area\n");
+ 		tpm2_flush_context(chip, ak);
+-		return rc;
++		goto out;
+ 	}
+ 
+ 	if (x)
+@@ -149,8 +149,11 @@ int tpm2_create_kernel_ak(struct tpm_chip *chip, u32 *handle, u8 *x, u8 *y)
+ 	if (y)
+ 		memcpy(y, ak_y, EC_PT_SZ);
+ 	*handle = ak;
+-
+-	return 0;
++	rc = 0;
++out:
++	tpm_buf_destroy(&buf);
++	tpm_buf_destroy(&template);
++	return rc;
+ }
+ EXPORT_SYMBOL_GPL(tpm2_create_kernel_ak);
+ 
+@@ -178,11 +181,12 @@ int tpm2_get_signed_audit_digest(struct tpm_chip *chip, const u8 *nonce,
+ 				 u16 nonce_len,
+ 				 struct tpm2_signed_audit *audit)
+ {
+-	struct tpm_buf *buf __free(kfree) = NULL;
+-	u32 session, ak, param_size, end;
++	struct tpm_buf buf;
++	u32 session, ak = 0, param_size, end;
+ 	const u8 *attest;
+ 	struct tpm2_rsp r;
+ 	u16 attest_len;
++	bool have_buf = false;
+ 	int rc;
+ 
+ 	memset(audit, 0, sizeof(*audit));
+@@ -194,45 +198,43 @@ int tpm2_get_signed_audit_digest(struct tpm_chip *chip, const u8 *nonce,
+ 	if (rc)
+ 		return rc;
+ 
+-	buf = kzalloc(TPM_BUFSIZE, GFP_KERNEL);
+-	if (!buf)
+-		return -ENOMEM;
+-
+ 	rc = tpm2_create_kernel_ak(chip, &ak, audit->ak_x, audit->ak_y);
+ 	if (rc)
+ 		return rc;
+ 
+-	tpm_buf_init(buf, TPM_BUFSIZE);
+-	tpm_buf_reset(buf, TPM2_ST_SESSIONS, TPM2_CC_GET_SESSION_AUDIT_DIGEST);
++	rc = tpm_buf_init(&buf, TPM2_ST_SESSIONS, TPM2_CC_GET_SESSION_AUDIT_DIGEST);
++	if (rc)
++		goto out;
++	have_buf = true;
+ 
+ 	/* privacyAdminHandle, signHandle, sessionHandle */
+-	tpm_buf_append_handle(buf, TPM2_RH_ENDORSEMENT);
+-	tpm_buf_append_handle(buf, ak);
+-	tpm_buf_append_handle(buf, session);
++	tpm_buf_append_handle(chip, &buf, TPM2_RH_ENDORSEMENT);
++	tpm_buf_append_handle(chip, &buf, ak);
++	tpm_buf_append_handle(chip, &buf, session);
+ 
+ 	/* empty password authorizations for the endorsement hierarchy and AK */
+-	tpm_buf_append_auth(chip, buf, NULL, 0);
+-	tpm_buf_append_auth(chip, buf, NULL, 0);
++	tpm_buf_append_auth(chip, &buf, NULL, 0);
++	tpm_buf_append_auth(chip, &buf, NULL, 0);
+ 
+ 	/* qualifyingData */
+-	tpm_buf_append_u16(buf, nonce_len);
++	tpm_buf_append_u16(&buf, nonce_len);
+ 	if (nonce_len)
+-		tpm_buf_append(buf, nonce, nonce_len);
++		tpm_buf_append(&buf, nonce, nonce_len);
+ 
+ 	/* inScheme: use the AK's scheme */
+-	tpm_buf_append_u16(buf, TPM_ALG_NULL);
++	tpm_buf_append_u16(&buf, TPM_ALG_NULL);
+ 
+-	if (buf->flags & TPM_BUF_INVALID) {
++	if (buf.flags & TPM_BUF_OVERFLOW) {
+ 		rc = -EINVAL;
+ 		goto out;
+ 	}
+ 
+-	rc = tpm_transmit_cmd(chip, buf, 0, "getting session audit digest");
++	rc = tpm_transmit_cmd(chip, &buf, 0, "getting session audit digest");
+ 	if (rc)
+ 		goto out;
+ 
+ 	rc = -EINVAL;
+-	tpm2_rsp_init(&r, buf);
++	tpm2_rsp_init(&r, &buf);
+ 	param_size = tpm2_rsp_u32(&r);
+ 	end = r.off + param_size;
+ 
+@@ -268,10 +270,13 @@ int tpm2_get_signed_audit_digest(struct tpm_chip *chip, const u8 *nonce,
+ 	rc = 0;
+ 
+ out:
++	if (have_buf)
++		tpm_buf_destroy(&buf);
+ 	if (rc < 0 && rc != -ENOMEM)
+ 		dev_err(&chip->dev, "failed to get session audit digest: %d\n",
+ 			rc);
+-	tpm2_flush_context(chip, ak);
++	if (ak)
++		tpm2_flush_context(chip, ak);
+ 	return rc;
+ }
+ EXPORT_SYMBOL_GPL(tpm2_get_signed_audit_digest);
+diff --git a/drivers/char/tpm/tpm2-kernel-key.c b/drivers/char/tpm/tpm2-kernel-key.c
+index 3f9f6426a..1bca0367d 100644
+--- a/drivers/char/tpm/tpm2-kernel-key.c
++++ b/drivers/char/tpm/tpm2-kernel-key.c
+@@ -168,37 +168,38 @@ static int tpm2_kkey_create_loaded(struct tpm_chip *chip,
+ 				   struct tpm2_kernel_key *key,
+ 				   struct tpm2_kkey_rsp *rsp)
+ {
+-	struct tpm_buf *template __free(kfree) = NULL;
++	struct tpm_buf template;
+ 	struct tpm2_rsp r;
+ 	u16 len;
+ 	int rc;
+ 
+-	template = kzalloc(TPM_BUFSIZE, GFP_KERNEL);
+-	if (!template)
+-		return -ENOMEM;
++	rc = tpm_buf_init_sized(&template);
++	if (rc)
++		return rc;
+ 
+-	tpm_buf_init_sized(template, TPM_BUFSIZE);
+-	tpm_buf_append_u16(template, TPM_ALG_ECC);
+-	tpm_buf_append_u16(template, TPM_ALG_SHA256);
+-	tpm_buf_append_u32(template, TPM2_OA_KERNEL_KEY);
++	tpm_buf_append_u16(&template, TPM_ALG_ECC);
++	tpm_buf_append_u16(&template, TPM_ALG_SHA256);
++	tpm_buf_append_u32(&template, TPM2_OA_KERNEL_KEY);
+ 	/* auth policy (empty) */
+-	tpm_buf_append_u16(template, 0);
++	tpm_buf_append_u16(&template, 0);
+ 	/* symmetric algorithm (none for a signing key) */
+-	tpm_buf_append_u16(template, TPM_ALG_NULL);
++	tpm_buf_append_u16(&template, TPM_ALG_NULL);
+ 	/* signing scheme */
+-	tpm_buf_append_u16(template, TPM_ALG_ECDSA);
+-	tpm_buf_append_u16(template, TPM_ALG_SHA256);
+-	tpm_buf_append_u16(template, TPM2_ECC_NIST_P256);
++	tpm_buf_append_u16(&template, TPM_ALG_ECDSA);
++	tpm_buf_append_u16(&template, TPM_ALG_SHA256);
++	tpm_buf_append_u16(&template, TPM2_ECC_NIST_P256);
+ 	/* KDF scheme */
+-	tpm_buf_append_u16(template, TPM_ALG_NULL);
++	tpm_buf_append_u16(&template, TPM_ALG_NULL);
+ 	/* unique (empty points) */
+-	tpm_buf_append_u16(template, 0);
+-	tpm_buf_append_u16(template, 0);
++	tpm_buf_append_u16(&template, 0);
++	tpm_buf_append_u16(&template, 0);
+ 
+ 	tpm_buf_reset(buf, TPM2_ST_SESSIONS, TPM2_CC_CREATE_LOADED);
+ 	rc = tpm_buf_append_name(chip, buf, parent, chip->null_key_name);
+-	if (rc)
++	if (rc) {
++		tpm_buf_destroy(&template);
+ 		return rc;
++	}
+ 
+ 	/* encrypt inSensitive so the key's auth value is not exposed */
+ 	tpm_buf_append_hmac_session(chip, buf, TPM2_SA_DECRYPT |
+@@ -211,10 +212,13 @@ static int tpm2_kkey_create_loaded(struct tpm_chip *chip,
+ 	tpm_buf_append_u16(buf, 0);
+ 
+ 	/* inPublic */
+-	tpm_buf_append(buf, template->data, template->length);
++	tpm_buf_append(buf, template.data, template.length);
+ 
+-	if (buf->flags & TPM_BUF_INVALID || template->flags & TPM_BUF_INVALID)
++	if (buf->flags & TPM_BUF_OVERFLOW || template.flags & TPM_BUF_OVERFLOW) {
++		tpm_buf_destroy(&template);
+ 		return -EINVAL;
++	}
++	tpm_buf_destroy(&template);
+ 
+ 	rc = tpm2_kkey_transmit(chip, buf, &key->handle, rsp,
+ 				"creating kernel signing key");
+@@ -330,10 +334,10 @@ int tpm2_kernel_key_create(struct tpm_chip *chip, struct tpm2_kernel_key *key,
+ 			   struct tpm2_key_provenance *prov)
+ {
+ 	struct tpm2_kkey_rsp *rsp __free(kfree) = NULL;
+-	struct tpm_buf *buf __free(kfree_sensitive) = NULL;
++	struct tpm_buf buf;
+ 	struct tpm2_signed_audit audit = { };
+ 	const struct tpm2_audit_entry *log;
+-	bool magic = false;
++	bool magic = false, have_buf = false;
+ 	u32 null_key = 0;
+ 	int rc, rc2;
+ 
+@@ -341,10 +345,12 @@ int tpm2_kernel_key_create(struct tpm_chip *chip, struct tpm2_kernel_key *key,
+ 	prov->len = 0;
+ 
+ 	rsp = kcalloc(TPM2_KKEY_NR_CMDS, sizeof(*rsp), GFP_KERNEL);
+-	buf = kzalloc(TPM_BUFSIZE, GFP_KERNEL);
+-	if (!rsp || !buf)
++	if (!rsp)
+ 		return -ENOMEM;
+-	tpm_buf_init(buf, TPM_BUFSIZE);
++	rc = tpm_buf_init(&buf, TPM2_ST_NO_SESSIONS, 0);
++	if (rc)
++		return rc;
++	have_buf = true;
+ 
+ 	get_random_bytes(key->auth, sizeof(key->auth));
+ 
+@@ -370,11 +376,11 @@ int tpm2_kernel_key_create(struct tpm_chip *chip, struct tpm2_kernel_key *key,
+ 	if (rc)
+ 		goto out;
+ 
+-	rc = tpm2_kkey_pcr_read(chip, buf, &rsp[0]);
++	rc = tpm2_kkey_pcr_read(chip, &buf, &rsp[0]);
+ 	if (!rc)
+-		rc = tpm2_kkey_nv_read(chip, buf, &rsp[1]);
++		rc = tpm2_kkey_nv_read(chip, &buf, &rsp[1]);
+ 	if (!rc)
+-		rc = tpm2_kkey_create_loaded(chip, buf, null_key, key, &rsp[2]);
++		rc = tpm2_kkey_create_loaded(chip, &buf, null_key, key, &rsp[2]);
+ 	if (rc)
+ 		goto out;
+ 
+@@ -390,6 +396,8 @@ int tpm2_kernel_key_create(struct tpm_chip *chip, struct tpm2_kernel_key *key,
+ 	rc = tpm2_kkey_serialize(prov, &audit, log, rsp);
+ 
+ out:
++	if (have_buf)
++		tpm_buf_destroy(&buf);
+ 	tpm2_free_signed_audit(&audit);
+ 	tpm2_end_auth_session(chip);
+ 
+@@ -436,7 +444,7 @@ int tpm2_kernel_key_sign(struct tpm_chip *chip, struct tpm2_kernel_key *key,
+ 			 const u8 digest[SHA256_DIGEST_SIZE],
+ 			 u8 r[EC_PT_SZ], u8 s[EC_PT_SZ])
+ {
+-	struct tpm_buf *buf __free(kfree) = NULL;
++	struct tpm_buf buf;
+ 	struct tpm2_rsp rsp;
+ 	int rc;
+ 
+@@ -444,45 +452,42 @@ int tpm2_kernel_key_sign(struct tpm_chip *chip, struct tpm2_kernel_key *key,
+ 	if (rc && rc != -EBUSY)
+ 		return rc;
+ 
+-	buf = kzalloc(TPM_BUFSIZE, GFP_KERNEL);
+-	if (!buf) {
++	rc = tpm_buf_init(&buf, TPM2_ST_SESSIONS, TPM2_CC_SIGN);
++	if (rc) {
+ 		tpm2_end_auth_session(chip);
+-		return -ENOMEM;
++		return rc;
+ 	}
+ 
+-	tpm_buf_init(buf, TPM_BUFSIZE);
+-	tpm_buf_reset(buf, TPM2_ST_SESSIONS, TPM2_CC_SIGN);
+-
+-	rc = tpm_buf_append_name(chip, buf, key->handle, NULL);
++	rc = tpm_buf_append_name(chip, &buf, key->handle, NULL);
+ 	if (rc)
+-		return rc;
++		goto out;
+ 
+-	tpm_buf_append_hmac_session(chip, buf, TPM2_SA_CONTINUE_SESSION,
++	tpm_buf_append_hmac_session(chip, &buf, TPM2_SA_CONTINUE_SESSION,
+ 				    key->auth, sizeof(key->auth));
+ 
+ 	/* digest */
+-	tpm_buf_append_u16(buf, SHA256_DIGEST_SIZE);
+-	tpm_buf_append(buf, digest, SHA256_DIGEST_SIZE);
++	tpm_buf_append_u16(&buf, SHA256_DIGEST_SIZE);
++	tpm_buf_append(&buf, digest, SHA256_DIGEST_SIZE);
+ 	/* inScheme: use the key's scheme */
+-	tpm_buf_append_u16(buf, TPM_ALG_NULL);
++	tpm_buf_append_u16(&buf, TPM_ALG_NULL);
+ 	/* validation: a NULL ticket, as the key is not restricted */
+-	tpm_buf_append_u16(buf, TPM2_ST_HASHCHECK);
+-	tpm_buf_append_u32(buf, TPM2_RH_NULL);
+-	tpm_buf_append_u16(buf, 0);
++	tpm_buf_append_u16(&buf, TPM2_ST_HASHCHECK);
++	tpm_buf_append_u32(&buf, TPM2_RH_NULL);
++	tpm_buf_append_u16(&buf, 0);
+ 
+-	rc = tpm_buf_fill_hmac_session(chip, buf);
++	rc = tpm_buf_fill_hmac_session(chip, &buf);
+ 	if (rc)
+-		return rc;
++		goto out;
+ 
+-	rc = tpm_transmit_cmd(chip, buf, 0, "signing with kernel key");
+-	rc = tpm_buf_check_hmac_response(chip, buf, rc);
++	rc = tpm_transmit_cmd(chip, &buf, 0, "signing with kernel key");
++	rc = tpm_buf_check_hmac_response(chip, &buf, rc);
+ 	if (rc) {
+ 		if (rc < 0)
+ 			tpm2_end_auth_session(chip);
+-		return rc;
++		goto out;
+ 	}
+ 
+-	tpm2_rsp_init(&rsp, buf);
++	tpm2_rsp_init(&rsp, &buf);
+ 	/* parameterSize */
+ 	tpm2_rsp_u32(&rsp);
+ 	if (tpm2_rsp_u16(&rsp) != TPM_ALG_ECDSA ||
+@@ -491,7 +496,10 @@ int tpm2_kernel_key_sign(struct tpm_chip *chip, struct tpm2_kernel_key *key,
+ 	tpm2_rsp_ecc_param(&rsp, r);
+ 	tpm2_rsp_ecc_param(&rsp, s);
+ 
+-	return rsp.err ? -EIO : 0;
++	rc = rsp.err ? -EIO : 0;
++out:
++	tpm_buf_destroy(&buf);
++	return rc;
+ }
+ EXPORT_SYMBOL_GPL(tpm2_kernel_key_sign);
+ 
