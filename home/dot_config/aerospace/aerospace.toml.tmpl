@@ -74,11 +74,12 @@ alt-j = 'exec-and-forget {{ .chezmoi.homeDir }}/.local/bin/aerospace-focus down'
 alt-k = 'exec-and-forget {{ .chezmoi.homeDir }}/.local/bin/aerospace-focus up'
 alt-l = 'exec-and-forget {{ .chezmoi.homeDir }}/.local/bin/aerospace-focus right'
 
-# Reorder the focused window (tabs in an accordion, tiles otherwise).
-alt-shift-h = 'move left'
+# Reorder the focused window. At the left or right edge, move it onto the
+# workspace shown on the monitor in that direction.
+alt-shift-h = 'exec-and-forget {{ .chezmoi.homeDir }}/.local/bin/aerospace-move left'
 alt-shift-j = 'move down'
 alt-shift-k = 'move up'
-alt-shift-l = 'move right'
+alt-shift-l = 'exec-and-forget {{ .chezmoi.homeDir }}/.local/bin/aerospace-move right'
 
 # Move the focused window to the previous or next workspace.
 # The bar refresh is a separate command so a window landing on an empty

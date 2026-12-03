@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Usage: aerospace-move left|right|up|down
+#
+# Reorder the focused window inside the workspace. left/right at the workspace
+# edge move it onto the workspace shown on the monitor in that direction.
+set -uo pipefail
+
+# Tests set AEROSPACE_BAR_KEEP_PATH so a mock earlier in PATH still wins.
+if [[ -z "${AEROSPACE_BAR_KEEP_PATH:-}" ]]; then
+  export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+fi
+
+action="${1:?usage: aerospace-move left|right|up|down}"
+case "$action" in
+  left | right | up | down) ;;
+  *)
+    echo "usage: aerospace-move left|right|up|down" >&2
+    exit 1
+    ;;
+esac
+
+err="$(aerospace move --boundaries workspace --boundaries-action fail "$action" 2>&1)"
+status=$?
+if ((status == 0)); then
+  exit 0
+fi
+# Floating windows cannot be reordered. Do not treat that as an edge.
+if [[ "$err" == *floating* ]]; then
+  printf '%s\n' "$err" >&2
+  exit "$status"
+fi
+
+case "$action" in
+  left | right)
+    aerospace move --boundaries all-monitors-outer-frame --boundaries-action stop "$action" || exit $?
+    if [[ -x "${HOME}/.local/bin/aerospace-bar-refresh" ]]; then
+      "${HOME}/.local/bin/aerospace-bar-refresh" || true
+    fi
+    ;;
+  *) exit "$status" ;;
+esac
