@@ -227,8 +227,8 @@ index 1111111..2222222 100644
 @@ -1,15 +1,36 @@
  @MainActor private var lastKnownNativeFocusedWindowId: UInt32? = nil
 +// App that still owns the macOS key window after AeroSpace has moved on.
-+// One window id is not enough: Granola's main window and its floating Nub
-+// alternate, and Mod+L at Photos then bounces between those two.
++// One window id is not enough: an app's main window and a companion window
++// can alternate, and a directional move then bounces between those two.
 +@MainActor private var stuckNativeAppPid: Int32? = nil
  
 +@MainActor func ignoreStuckNativeKeyWindow() {
@@ -244,7 +244,7 @@ index 1111111..2222222 100644
  @MainActor func updateFocusCache(_ nativeFocused: Window?) {
 -    if nativeFocused?.parent is MacosPopupWindowsContainer {
 +    if nativeFocused?.parent is MacosPopupWindowsContainer { return }
-+    // A floating nub must not pull tiling focus off the window Mod+L just reached.
++    // A floating window must not pull focus off the window a directional move just reached.
 +    if nativeFocused?.parent is FloatingWindowsContainer { return }
 +    let nativeId = nativeFocused?.windowId
 +    if nativeId == focus.windowOrNil?.windowId {

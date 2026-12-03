@@ -44,15 +44,15 @@ assert_eq() {
 
 run 0 right
 assert_eq "in-workspace right is one focus" "$(cat "$AERO_LOG")" \
-  "focus --ignore-floating --boundaries workspace --boundaries-action fail right"
+  "focus --boundaries workspace --boundaries-action fail right"
 
 run 1 right
 assert_eq "edge right continues to the next monitor" "$(cat "$AERO_LOG")" \
-  $'focus --ignore-floating --boundaries workspace --boundaries-action fail right\nfocus --ignore-floating --boundaries all-monitors-outer-frame --boundaries-action stop right'
+  $'focus --boundaries workspace --boundaries-action fail right\nfocus --boundaries all-monitors-outer-frame --boundaries-action stop right'
 
 run 1 up
 assert_eq "edge up does not leave the workspace" "$(cat "$AERO_LOG")" \
-  "focus --ignore-floating --boundaries workspace --boundaries-action fail up"
+  "focus --boundaries workspace --boundaries-action fail up"
 
 if grep -q 'list-windows\|list-workspaces' "$AERO_LOG"; then
   printf 'FAIL queried aerospace\n%s\n' "$(cat "$AERO_LOG")" >&2
