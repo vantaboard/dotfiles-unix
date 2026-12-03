@@ -63,7 +63,7 @@ index 22d9bde..54a0551 100644
  
  // Potential alternative implementation
  // https://github.com/swiftlang/swift-evolution/blob/main/proposals/0392-custom-actor-executors.md
-@@ -130,6 +136,33 @@ final class MacApp: AbstractApp {
+@@ -130,6 +136,39 @@ final class MacApp: AbstractApp {
      @MainActor func nativeFocus(_ windowId: UInt32) {
          if serverArgs.isReadOnly { return }
          MacApp.focusJob?.cancel()
@@ -72,7 +72,13 @@ index 22d9bde..54a0551 100644
 +        // with "Displays have separate Spaces" off too (the fast path below assumes it does not).
 +        // Name the exact window via SkyLight, the same sequence yabai uses. The call is bracketed
 +        // by a crash flag so a death inside it disables this path on the next launch.
-+        if monitors.count > 1, !UserDefaults.standard.bool(forKey: privateFocusApiDisabledKey) {
++        // One window, or the window already keyed: activate() below. AX here raises, the raise
++        // notifies, and every notification lays out every workspace. That is what made hops late.
++        if monitors.count > 1,
++           windowsCount > 1,
++           lastNativeFocusedWindowId != windowId,
++           !UserDefaults.standard.bool(forKey: privateFocusApiDisabledKey)
++        {
 +            // The app snaps back to its previous window when it is already frontmost unless that
 +            // window is released first (yabai's same-app handoff). Accordion layout stacks every
 +            // window at full size, so the focused one stays hidden behind the old one unless it is
