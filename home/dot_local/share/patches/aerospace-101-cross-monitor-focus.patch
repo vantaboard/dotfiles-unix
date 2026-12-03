@@ -290,3 +290,54 @@ index 1111111..2222222 100644
          scheduleCancellableCompleteRefreshSession(.ax(notif))
      }
  }
+diff --git a/Sources/AppBundle/command/impl/FocusCommand.swift b/Sources/AppBundle/command/impl/FocusCommand.swift
+index 1111111..2222222 100644
+--- a/Sources/AppBundle/command/impl/FocusCommand.swift
++++ b/Sources/AppBundle/command/impl/FocusCommand.swift
+@@ -29,9 +29,23 @@ struct FocusCommand: Command {
+             case .direction(let direction):
+                 let window = target.windowOrNil
+                 if let (parent, ownIndex) = window?.closestParent(hasChildrenInDirection: direction, withLayout: nil) {
+-                    guard let windowToFocus = parent.children[ownIndex + direction.focusOffset]
+-                        .findLeafWindowRecursive(snappedTo: direction.opposite) else { return .fail(io.err(bugPrompt())) }
+-                    return .from(bool: windowToFocus.focusWindow())
++                    // A floating companion of an app that already has a tiling window (a tiny
++                    // side window next to its main window) must not be a directional step.
++                    // macOS keys the main window instead, so Mod+L at the end bounces back.
++                    // A floating window with no tiling sibling, such as System Settings, stays.
++                    let skip = companionFloatingWindowIds(floatingWindows, workspace: target.workspace)
++                    var index = ownIndex + direction.focusOffset
++                    while parent.children.indices.contains(index) {
++                        guard let candidate = parent.children[index]
++                            .findLeafWindowRecursive(snappedTo: direction.opposite) else {
++                            return .fail(io.err(bugPrompt()))
++                        }
++                        if !skip.contains(candidate.windowId) {
++                            return .from(bool: candidate.focusWindow())
++                        }
++                        index += direction.focusOffset
++                    }
++                    return hitWorkspaceBoundaries(target, io, args, direction)
+                 } else {
+                     return hitWorkspaceBoundaries(target, io, args, direction)
+                 }
+@@ -125,6 +139,19 @@ struct FocusCommand: Command {
+     return .from(bool: windowToFocus.focusWindow())
+ }
+ 
++@MainActor private func companionFloatingWindowIds(
++    _ floatingWindows: [FloatingWindowData],
++    workspace: Workspace,
++) -> Set<UInt32> {
++    let floatingIds = Set(floatingWindows.map(\.window.windowId))
++    let appsWithTilingWindow = Set(workspace.allLeafWindowsRecursive.compactMap { window -> Int32? in
++        floatingIds.contains(window.windowId) ? nil : window.app.pid
++    })
++    return Set(floatingWindows.compactMap { data in
++        appsWithTilingWindow.contains(data.window.app.pid) ? data.window.windowId : nil
++    })
++}
++
+ @MainActor private func makeFloatingWindowsSeenAsTiling(workspace: Workspace) async -> [FloatingWindowData] {
+     let mruBefore = workspace.mostRecentWindowRecursive
+     defer {
