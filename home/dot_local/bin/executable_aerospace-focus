@@ -20,13 +20,15 @@ if [[ "$action" == workspace ]]; then
   exec aerospace workspace "$target_ws"
 fi
 
-if aerospace focus --boundaries workspace --boundaries-action fail "$action"; then
+# --ignore-floating: a floating nub (Granola) must not be a step in the
+# accordion, or Mod+L at the last window bounces back onto that app.
+if aerospace focus --ignore-floating --boundaries workspace --boundaries-action fail "$action"; then
   exit 0
 fi
 
 case "$action" in
   left | right)
-    exec aerospace focus --boundaries all-monitors-outer-frame \
+    exec aerospace focus --ignore-floating --boundaries all-monitors-outer-frame \
       --boundaries-action stop "$action"
     ;;
 esac

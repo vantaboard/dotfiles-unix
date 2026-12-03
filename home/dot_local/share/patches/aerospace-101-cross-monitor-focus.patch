@@ -224,41 +224,43 @@ diff --git a/Sources/AppBundle/focusCache.swift b/Sources/AppBundle/focusCache.s
 index 1111111..2222222 100644
 --- a/Sources/AppBundle/focusCache.swift
 +++ b/Sources/AppBundle/focusCache.swift
-@@ -1,5 +1,15 @@
+@@ -1,15 +1,36 @@
  @MainActor private var lastKnownNativeFocusedWindowId: UInt32? = nil
-+// macOS keeps reporting this key window after AeroSpace has moved on. Adopting it
-+// pulls focus back, so Mod+L on the rightmost window jumps to the leftmost.
-+@MainActor private var stuckNativeWindowId: UInt32? = nil
++// App that still owns the macOS key window after AeroSpace has moved on.
++// One window id is not enough: Granola's main window and its floating Nub
++// alternate, and Mod+L at Photos then bounces between those two.
++@MainActor private var stuckNativeAppPid: Int32? = nil
  
 +@MainActor func ignoreStuckNativeKeyWindow() {
-+    let focusedId = focus.windowOrNil?.windowId
-+    if lastKnownNativeFocusedWindowId != focusedId {
-+        stuckNativeWindowId = lastKnownNativeFocusedWindowId
-+    }
++    guard let id = lastKnownNativeFocusedWindowId,
++          id != focus.windowOrNil?.windowId,
++          let window = Window.get(byId: id) else { return }
++    stuckNativeAppPid = window.app.pid
 +}
 +
  /// The data should flow (from nativeFocused to focused) and
  ///                      (from nativeFocused to lastKnownNativeFocusedWindowId)
  /// Alternative names: takeFocusFromMacOs, syncFocusFromMacOs
-@@ -7,9 +17,19 @@
-     if nativeFocused?.parent is MacosPopupWindowsContainer {
-         return
-     }
--    if nativeFocused?.windowId != lastKnownNativeFocusedWindowId {
+ @MainActor func updateFocusCache(_ nativeFocused: Window?) {
+-    if nativeFocused?.parent is MacosPopupWindowsContainer {
++    if nativeFocused?.parent is MacosPopupWindowsContainer { return }
++    // A floating nub must not pull tiling focus off the window Mod+L just reached.
++    if nativeFocused?.parent is FloatingWindowsContainer { return }
 +    let nativeId = nativeFocused?.windowId
 +    if nativeId == focus.windowOrNil?.windowId {
 +        lastKnownNativeFocusedWindowId = nativeId
 +        nativeFocused?.macAppUnsafe.lastNativeFocusedWindowId = nativeId
-+        return
-+    }
-+    if nativeId != nil, nativeId == stuckNativeWindowId {
+         return
+     }
+-    if nativeFocused?.windowId != lastKnownNativeFocusedWindowId {
++    if let pid = stuckNativeAppPid, nativeFocused?.app.pid == pid {
 +        return
 +    }
 +    if nativeId != lastKnownNativeFocusedWindowId {
          _ = nativeFocused?.focusWindow()
 -        lastKnownNativeFocusedWindowId = nativeFocused?.windowId
 +        lastKnownNativeFocusedWindowId = nativeId
-+        stuckNativeWindowId = nil
++        stuckNativeAppPid = nil
      }
 -    nativeFocused?.macAppUnsafe.lastNativeFocusedWindowId = nativeFocused?.windowId
 +    nativeFocused?.macAppUnsafe.lastNativeFocusedWindowId = nativeId
