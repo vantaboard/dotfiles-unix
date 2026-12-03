@@ -170,3 +170,48 @@ index 6b88639..ab0075f 100644
 +    _SLPSSetFrontProcessWithOptions(&psn, wid, 0x200);
 +    aeroPostKeyEvents(&psn, wid);
 +}
+
+diff --git a/Sources/AppBundle/focus.swift b/Sources/AppBundle/focus.swift
+index 111fd4a..777b983 100644
+--- a/Sources/AppBundle/focus.swift
++++ b/Sources/AppBundle/focus.swift
+@@ -69,6 +69,9 @@ private struct FrozenFocus: AeroAny, Equatable, Sendable {
+     }
+ 
+     _focus = newFocus.frozen
++    if oldFocus.windowOrNil?.windowId != newFocus.windowOrNil?.windowId {
++        beginSuppressingForeignNativeFocus()
++    }
+     let status = newFocus.workspace.workspaceMonitor.setActiveWorkspace(newFocus.workspace)
+ 
+     newFocus.windowOrNil?.markAsMostRecentChild()
+diff --git a/Sources/AppBundle/focusCache.swift b/Sources/AppBundle/focusCache.swift
+index d70519e..95c0cbd 100644
+--- a/Sources/AppBundle/focusCache.swift
++++ b/Sources/AppBundle/focusCache.swift
+@@ -1,4 +1,12 @@
+ @MainActor private var lastKnownNativeFocusedWindowId: UInt32? = nil
++// After AeroSpace moves focus, macOS still reports the previous key window until nativeFocus
++// finishes. Adopting it focuses that window and cancels the in-flight key, so a slow
++// directional move loops back to the window macOS has not left yet.
++@MainActor private var suppressForeignNativeFocusUntil: ContinuousClock.Instant? = nil
++
++@MainActor func beginSuppressingForeignNativeFocus() {
++    suppressForeignNativeFocusUntil = ContinuousClock.now + .milliseconds(500)
++}
+ 
+ /// The data should flow (from nativeFocused to focused) and
+ ///                      (from nativeFocused to lastKnownNativeFocusedWindowId)
+@@ -7,6 +15,12 @@
+     if nativeFocused?.parent is MacosPopupWindowsContainer {
+         return
+     }
++    if let until = suppressForeignNativeFocusUntil {
++        if ContinuousClock.now < until, nativeFocused?.windowId != focus.windowOrNil?.windowId {
++            return
++        }
++        suppressForeignNativeFocusUntil = nil
++    }
+     if nativeFocused?.windowId != lastKnownNativeFocusedWindowId {
+         _ = nativeFocused?.focusWindow()
+         lastKnownNativeFocusedWindowId = nativeFocused?.windowId
