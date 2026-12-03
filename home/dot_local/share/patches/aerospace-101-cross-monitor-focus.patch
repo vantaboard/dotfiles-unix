@@ -63,7 +63,7 @@ index 22d9bde..54a0551 100644
  
  // Potential alternative implementation
  // https://github.com/swiftlang/swift-evolution/blob/main/proposals/0392-custom-actor-executors.md
-@@ -130,6 +136,39 @@ final class MacApp: AbstractApp {
+@@ -130,6 +136,34 @@ final class MacApp: AbstractApp {
      @MainActor func nativeFocus(_ windowId: UInt32) {
          if serverArgs.isReadOnly { return }
          MacApp.focusJob?.cancel()
@@ -82,21 +82,16 @@ index 22d9bde..54a0551 100644
 +            // The app snaps back to its previous window when it is already frontmost unless that
 +            // window is released first (yabai's same-app handoff). Accordion layout stacks every
 +            // window at full size, so the focused one stays hidden behind the old one unless it is
-+            // raised. Raise first, then hand off: raising after the key sequence makes the app snap
-+            // back, and skipping the raise leaves the previous window on screen.
++            // raised. Raise first, then key. Raising after the key sequence snaps back to the
++            // previous window, so a slow Mod+L toggles with the window on the left.
 +            let previousWid: UInt32 = nsApp.isActive
 +                ? lastNativeFocusedWindowId.flatMap { $0 == windowId ? nil : $0 } ?? 0
 +                : 0
 +            MacApp.focusJob = withWindowAsync(windowId, .cancellable) { [pid] window, _ in
 +                UserDefaults.standard.set(true, forKey: privateFocusApiInUseKey)
-+                if previousWid != 0 {
-+                    AXUIElementPerformAction(window, kAXRaiseAction as CFString)
-+                }
++                AXUIElementPerformAction(window, kAXRaiseAction as CFString)
 +                aeroMakeKeyWindow(pid, windowId, previousWid)
 +                UserDefaults.standard.set(false, forKey: privateFocusApiInUseKey)
-+                if previousWid == 0 {
-+                    AXUIElementPerformAction(window, kAXRaiseAction as CFString)
-+                }
 +            }
 +            return
 +        }

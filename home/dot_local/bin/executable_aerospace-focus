@@ -2,40 +2,16 @@
 # Usage: aerospace-focus left|right|up|down|dfs-next|dfs-prev
 #        aerospace-focus workspace <name>
 #
-# macOS activates an app's most recent window, which can live on another
-# AeroSpace workspace (e.g. the one shown on the other monitor). After a focus
-# move, if focus lands on the wrong workspace, refocus that app's window on the
-# workspace we meant to reach. left/right fall through to the neighboring
-# monitor at the workspace edge.
-#
-# Mod+number does not use this script. A follow-up query lays out every
-# workspace and adopts whatever window macOS keyed, which bounced the hop.
+# left/right walk windows inside the workspace, then continue onto the monitor
+# in that direction. Do not query AeroSpace around the move. A query adopts
+# macOS's key window, and in an accordion that is the previous window, so a
+# slow Mod+L toggled with the window on the left.
 set -uo pipefail
 
-export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-
-focused() {
-  aerospace list-windows --focused --format "$1" 2>/dev/null
-}
-
-# refocus <workspace...>: if focus is not on any of the given workspaces, focus
-# the focused app's first window on one of them.
-# Each aerospace CLI call lays out every workspace, so this checks once.
-# Polling here is what made Mod+number feel late.
-refocus() {
-  local ws app target
-  read -r ws app < <(focused '%{workspace} %{app-bundle-id}')
-  [[ -n "${ws:-}" ]] || return 0
-  printf '%s\n' "$@" | grep -Fxq "$ws" && return 0
-  for want in "$@"; do
-    target="$(aerospace list-windows --workspace "$want" \
-      --app-bundle-id "$app" --format '%{window-id}' |
-      grep -Fxv "${origin_win:-none}" | head -1)"
-    [[ -n "$target" ]] && break
-  done
-  [[ -n "${target:-}" ]] || return 0
-  aerospace focus --window-id "$target"
-}
+# Tests set AEROSPACE_BAR_KEEP_PATH so a mock earlier in PATH still wins.
+if [[ -z "${AEROSPACE_BAR_KEEP_PATH:-}" ]]; then
+  export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+fi
 
 action="${1:?usage: aerospace-focus left|right|up|down|dfs-next|dfs-prev|workspace <name>}"
 
@@ -44,33 +20,14 @@ if [[ "$action" == workspace ]]; then
   exec aerospace workspace "$target_ws"
 fi
 
-origin_ws="$(aerospace list-workspaces --focused)"
-origin_win="$(focused '%{window-id}')"
-
-if aerospace focus --boundaries workspace --boundaries-action fail "$action" 2>/dev/null; then
-  refocus "$origin_ws"
+if aerospace focus --boundaries workspace --boundaries-action fail "$action"; then
   exit 0
 fi
 
 case "$action" in
-  left | right) ;;
-  *) exit 0 ;;
+  left | right)
+    exec aerospace focus --boundaries all-monitors-outer-frame \
+      --boundaries-action stop "$action"
+    ;;
 esac
-
-aerospace focus --boundaries all-monitors-outer-frame \
-  --boundaries-action stop "$action" || exit $?
-
-# Crossing onto another monitor can bounce back to the same app's window on
-# the starting workspace; send it to one of the other visible workspaces.
-others="$(aerospace list-workspaces --monitor all --visible | grep -Fxv "$origin_ws")"
-[[ -n "$others" ]] || exit 0
-for _ in {1..6}; do
-  read -r ws win < <(focused '%{workspace} %{window-id}')
-  [[ "${ws:-}" == "$origin_ws" ]] || exit 0
-  if [[ "${win:-}" != "$origin_win" ]]; then
-    # shellcheck disable=SC2086
-    refocus $others
-    exit 0
-  fi
-  sleep 0.05
-done
+exit 0
