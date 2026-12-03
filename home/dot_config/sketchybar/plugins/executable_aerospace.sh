@@ -5,6 +5,9 @@
 # Every aerospace CLI call lays out every workspace, so querying here made
 # Mod+number stack layouts. Placement is cached. A full query runs at bar
 # startup and when a window or workspace moves (aerospace_bar_refresh).
+# A new window marks its workspace occupied from the subscribe event. That
+# does not call aerospace. A workspace whose last window closed stays listed
+# until the next full query.
 #
 # Cache lines: workspace|display|occupied|visible
 # display is the NSScreen index AeroSpace reports, which matches SketchyBar.
@@ -221,7 +224,11 @@ full_refresh() {
 fast_path() {
   local focus="$1"
   local cache new status want
+  # Read inside the lock. A snapshot from before it clobbered occupancy that
+  # a window event had just recorded, so the workspace vanished again.
+  lock || return 0
   if [[ ! -s "$CACHE" ]]; then
+    unlock
     full_refresh
     return 0
   fi
@@ -229,14 +236,62 @@ fast_path() {
   new="$(apply_focus "$focus" "$cache")"
   status=$?
   if ((status != 0)); then
+    unlock
     full_refresh
     return 0
   fi
-  lock || return 0
   want="$(cat "$WANTED" 2>/dev/null || true)"
   if [[ -n "$want" && "$want" != "$focus" ]]; then
     unlock
     return 0
+  fi
+  write_atomic "$CACHE" "$new"
+  render_cache "$focus" "$new"
+  unlock
+}
+
+# Window appeared on a workspace. Occupancy only, so a hop cannot clobber it
+# and this does not ask aerospace. Unknown display falls back to one query.
+mark_occupied() {
+  local ws="$1"
+  local cache new status focus
+  [[ "$ws" =~ ^[1-9]$ ]] || return 0
+  lock || return 0
+  if [[ ! -s "$CACHE" ]]; then
+    unlock
+    full_refresh
+    return 0
+  fi
+  cache="$(cat "$CACHE")"
+  new="$(awk -v WS="$ws" '
+    BEGIN { FS = OFS = "|" }
+    NF < 1 || $1 == "" { next }
+    {
+      if ($1 == WS) {
+        found = 1
+        if ($2 !~ /^[0-9]+$/) missing = 1
+        else if ($3 != "1") { $3 = 1; changed = 1 }
+      }
+      print
+    }
+    END {
+      if (!found || missing) exit 2
+      if (!changed) exit 3
+    }
+  ' <<<"$cache")"
+  status=$?
+  if ((status == 3)); then
+    unlock
+    return 0
+  fi
+  if ((status != 0)); then
+    unlock
+    full_refresh
+    return 0
+  fi
+  focus="$(cat "$WANTED" 2>/dev/null || true)"
+  if [[ -z "$focus" ]]; then
+    focus="$(awk -F'|' '$4 == 1 { print $1; exit }' <<<"$new")"
   fi
   write_atomic "$CACHE" "$new"
   render_cache "$focus" "$new"
@@ -260,6 +315,10 @@ main() {
         fast_path "$FOCUSED_WORKSPACE"
         exit 0
       fi
+      ;;
+    aerospace_window_detected)
+      mark_occupied "${WORKSPACE:-}"
+      exit 0
       ;;
   esac
   full_refresh

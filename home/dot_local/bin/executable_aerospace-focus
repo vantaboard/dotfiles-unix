@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Usage: aerospace-focus left|right|up|down|dfs-next|dfs-prev
 #        aerospace-focus workspace <name>
-#        aerospace-focus settle <name>
 #
 # macOS activates an app's most recent window, which can live on another
 # AeroSpace workspace (e.g. the one shown on the other monitor). After a focus
@@ -9,9 +8,8 @@
 # workspace we meant to reach. left/right fall through to the neighboring
 # monitor at the workspace edge.
 #
-# Mod+number does not use this script. workspace still switches, without the
-# follow-up query: that query lays out every workspace. settle is the one
-# check aerospace-workspace-changed runs after a cross-monitor hop stops.
+# Mod+number does not use this script. A follow-up query lays out every
+# workspace and adopts whatever window macOS keyed, which bounced the hop.
 set -uo pipefail
 
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -44,13 +42,6 @@ action="${1:?usage: aerospace-focus left|right|up|down|dfs-next|dfs-prev|workspa
 if [[ "$action" == workspace ]]; then
   target_ws="${2:?usage: aerospace-focus workspace <name>}"
   exec aerospace workspace "$target_ws"
-fi
-
-if [[ "$action" == settle ]]; then
-  target_ws="${2:?usage: aerospace-focus settle <name>}"
-  origin_win=""
-  refocus "$target_ws"
-  exit 0
 fi
 
 origin_ws="$(aerospace list-workspaces --focused)"

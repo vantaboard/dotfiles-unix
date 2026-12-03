@@ -73,8 +73,8 @@ if [[ "$status" != 2 ]]; then
 fi
 printf 'OK unknown display\n'
 
-# The watcher reads ordered subscribe events. A same-monitor hop does not call
-# aerospace again. A cross-monitor hop defers one correction until the burst ends.
+# The watcher reads ordered subscribe events. A hop does not call aerospace.
+# A window-detected event marks that workspace occupied from the cache.
 tmpdir="$(mktemp -d)"
 trap 'rm -rf "$tmpdir"' EXIT
 mock="${tmpdir}/bin"
@@ -93,13 +93,14 @@ printf '%s\n' "$*" >>"${AERO_LOG:?}"
 if [[ "$1" == subscribe ]]; then
   printf '%s\n' '{"_event":"focused-workspace-changed","prevWorkspace":"5","workspace":"2"}'
   printf '%s\n' '{"_event":"focused-workspace-changed","prevWorkspace":"2","workspace":"1"}'
+  printf '%s\n' '{"_event":"window-detected","appBundleId":"com.obsproject.obs-studio","appName":"OBS","windowId":1,"workspace":"6"}'
   exit 0
 fi
 if [[ "$1" == list-workspaces ]]; then
   if [[ "$*" == *--empty* ]]; then
     printf '%s\n' '1|2|false' '2|1|true' '5|1|false'
   else
-    printf '%s\n' '1|2|false' '2|1|true'
+    printf '%s\n' '1|2|false' '2|1|true' '6|1|false'
   fi
   exit 0
 fi
@@ -116,7 +117,6 @@ export PATH="${mock}:/usr/bin:/bin"
 export AEROSPACE_BAR_KEEP_PATH=1
 export AEROSPACE_BAR_PLUGIN="$plugin"
 export AEROSPACE_FOCUS_CMD="${mock}/aerospace-focus"
-export AEROSPACE_WORKSPACE_SETTLE_DELAY=0
 export AEROSPACE_WATCH_ONCE=1
 export HOME="${HOME:-/tmp}"
 
@@ -137,7 +137,22 @@ if ! grep -q 'space\.1' "$BAR_LOG" || ! grep -q 'space\.2' "$BAR_LOG"; then
   exit 1
 fi
 printf 'OK bar painted from events\n'
-assert_eq "only the last cross-monitor hop settles" "$(cat "$FOCUS_LOG")" "settle 1"
+assert_eq "a hop does not query focus" "$(cat "$FOCUS_LOG")" ""
 assert_eq "wanted is the last event" "$(cat "${tmpdir}/cache/aerospace-bar/wanted")" "1"
+assert_eq "window on 6 is occupied" "$(awk -F'|' '$1==6 { print $3 }' "${tmpdir}/cache/aerospace-bar/placement")" "1"
+last_six="$(grep 'space\.6' "$BAR_LOG" | tail -1)"
+case "$last_six" in
+  *drawing=on*) printf 'OK workspace 6 drawn\n' ;;
+  *)
+    printf 'FAIL workspace 6 was not drawn\n%s\n' "$last_six" >&2
+    exit 1
+    ;;
+esac
+
+# Already-occupied is a no-op, and it must not call aerospace.
+aero_before="$(wc -l <"$AERO_LOG" | tr -d ' ')"
+SENDER=aerospace_window_detected WORKSPACE=5 bash "$plugin"
+aero_after="$(wc -l <"$AERO_LOG" | tr -d ' ')"
+assert_eq "occupied workspace does not query" "$aero_after" "$aero_before"
 
 printf 'OK aerospace bar focus\n'

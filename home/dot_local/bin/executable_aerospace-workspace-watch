@@ -3,9 +3,10 @@
 #
 # `aerospace subscribe` does not lay out windows. Mod+number used to spawn a
 # shell per press, and that shell queried AeroSpace; each query lays out every
-# workspace and the layouts stacked. This process reads events in order, paints
-# SketchyBar from the cache, and corrects a cross-monitor focus only after the
-# hops stop.
+# workspace and the layouts stacked. A query also adopts whatever window macOS
+# keyed, which bounced a cross-monitor hop back a moment later. This process
+# reads events in order and paints SketchyBar from the cache. Events do not
+# call aerospace.
 set -uo pipefail
 
 if [[ -z "${AEROSPACE_BAR_KEEP_PATH:-}" ]]; then
@@ -13,14 +14,9 @@ if [[ -z "${AEROSPACE_BAR_KEEP_PATH:-}" ]]; then
 fi
 
 CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/aerospace-bar"
-CACHE="$CACHE_DIR/placement"
 WANTED="$CACHE_DIR/wanted"
 LOCK="$CACHE_DIR/watch.lock"
-here="$(cd "$(dirname "$0")" && pwd)"
 plugin="${AEROSPACE_BAR_PLUGIN:-$HOME/.config/sketchybar/plugins/aerospace.sh}"
-focus_cmd="${AEROSPACE_FOCUS_CMD:-$here/aerospace-focus}"
-delay="${AEROSPACE_WORKSPACE_SETTLE_DELAY:-0.3}"
-settle_gen=0
 
 # Detach from sketchybarrc. nohup is not enough: the process stayed in
 # SketchyBar's process group, and a bar reload signaled that group, which
@@ -64,31 +60,9 @@ json_string() {
   printf '%s' "${value%%\"*}"
 }
 
-disp_of() {
-  awk -F'|' -v w="$1" '$1 == w { print $2; exit }' "$CACHE" 2>/dev/null || true
-}
-
-# Bump a counter the sleeper re-reads. Older sleeps see a stale counter and
-# exit, so a burst of hops queries AeroSpace at most once, at the end.
-schedule_settle() {
-  local ws="$1"
-  settle_gen=$((settle_gen + 1))
-  local gen="$settle_gen"
-  printf '%s\n' "$gen" >"$CACHE_DIR/settle-gen"
-  printf '%s\n' "$ws" >"$CACHE_DIR/settle-ws"
-  (
-    sleep "$delay"
-    current="$(cat "$CACHE_DIR/settle-gen" 2>/dev/null || true)"
-    [[ "$current" == "$gen" ]] || exit 0
-    latest="$(cat "$CACHE_DIR/settle-ws" 2>/dev/null || true)"
-    [[ -n "$latest" ]] || exit 0
-    "$focus_cmd" settle "$latest" || true
-  ) >/dev/null 2>&1 &
-}
-
 on_workspace_event() {
   local line="$1"
-  local ws prev fdisp pdisp tmp
+  local ws prev tmp
   ws="$(json_string "$line" workspace)" || return 0
   prev="$(json_string "$line" prevWorkspace || true)"
   [[ -n "$ws" ]] || return 0
@@ -104,29 +78,32 @@ on_workspace_event() {
       PREV_WORKSPACE="$prev" \
       bash "$plugin" || true
   fi
+}
 
-  if [[ ! -f "$CACHE" ]]; then
-    return 0
-  fi
-  fdisp="$(disp_of "$ws")"
-  pdisp="$(disp_of "$prev")"
-  if [[ -n "$fdisp" && -n "$pdisp" && "$fdisp" != "$pdisp" ]]; then
-    schedule_settle "$ws"
+on_window_detected() {
+  local line="$1"
+  local ws
+  ws="$(json_string "$line" workspace)" || return 0
+  [[ "$ws" =~ ^[1-9]$ ]] || return 0
+  if [[ -f "$plugin" ]]; then
+    SENDER=aerospace_window_detected \
+      WORKSPACE="$ws" \
+      bash "$plugin" || true
   fi
 }
 
 listen() {
   # The pipe group is a subshell and would otherwise inherit the EXIT trap
   # and delete the lock while this process is still the subscriber.
-  aerospace subscribe --no-send-initial focused-workspace-changed | {
+  aerospace subscribe --no-send-initial focused-workspace-changed window-detected | {
     trap - EXIT
     while IFS= read -r line; do
       [[ -n "$line" ]] || continue
-      on_workspace_event "$line"
+      case "$(json_string "$line" _event || true)" in
+        window-detected) on_window_detected "$line" ;;
+        focused-workspace-changed) on_workspace_event "$line" ;;
+      esac
     done
-    # The last correction is a child of this group. Wait so a short-lived
-    # test (and a reconnect) does not abandon it mid-query.
-    wait || true
   }
 }
 
