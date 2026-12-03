@@ -63,7 +63,7 @@ index 22d9bde..54a0551 100644
  
  // Potential alternative implementation
  // https://github.com/swiftlang/swift-evolution/blob/main/proposals/0392-custom-actor-executors.md
-@@ -130,6 +136,34 @@ final class MacApp: AbstractApp {
+@@ -130,6 +136,37 @@ final class MacApp: AbstractApp {
      @MainActor func nativeFocus(_ windowId: UInt32) {
          if serverArgs.isReadOnly { return }
          MacApp.focusJob?.cancel()
@@ -87,9 +87,12 @@ index 22d9bde..54a0551 100644
 +            let previousWid: UInt32 = nsApp.isActive
 +                ? lastNativeFocusedWindowId.flatMap { $0 == windowId ? nil : $0 } ?? 0
 +                : 0
-+            MacApp.focusJob = withWindowAsync(windowId, .cancellable) { [pid] window, _ in
++            suppressAxRefreshForFocus()
++            MacApp.focusJob = withWindowAsync(windowId, .cancellable) { [pid] window, job in
++                if job.isCancelled { return }
 +                UserDefaults.standard.set(true, forKey: privateFocusApiInUseKey)
 +                AXUIElementPerformAction(window, kAXRaiseAction as CFString)
++                if job.isCancelled { return }
 +                aeroMakeKeyWindow(pid, windowId, previousWid)
 +                UserDefaults.standard.set(false, forKey: privateFocusApiInUseKey)
 +            }
@@ -98,6 +101,18 @@ index 22d9bde..54a0551 100644
          // Performance optimization. If possible avoid doing AX requests
          // (important for apps which are slow at responding even such basic AX requests. E.g. Godot)
          // Beware of the macOS bug: https://github.com/nikitabobko/AeroSpace/issues/101
+@@ -140,8 +174,11 @@ final class MacApp: AbstractApp {
+         } else {
++            suppressAxRefreshForFocus()
+             MacApp.focusJob = withWindowAsync(windowId, .cancellable) { [nsApp] window, job in
++                if job.isCancelled { return }
+                 // Raise firstly to make sure that by the time we activate the app, the window would be already on top
+                 window.set(Ax.isMainAttr, true)
+                 AXUIElementPerformAction(window, kAXRaiseAction as CFString)
++                if job.isCancelled { return }
+                 nsApp.activate(options: .activateIgnoringOtherApps)
+             }
+         }
 diff --git a/Sources/PrivateApi/include/private.h b/Sources/PrivateApi/include/private.h
 index 7c84de1..7ad182a 100644
 --- a/Sources/PrivateApi/include/private.h
@@ -118,12 +133,13 @@ diff --git a/Sources/PrivateApi/include/private.m b/Sources/PrivateApi/include/p
 index 6b88639..ab0075f 100644
 --- a/Sources/PrivateApi/include/private.m
 +++ b/Sources/PrivateApi/include/private.m
-@@ -1,2 +1,51 @@
+@@ -1,2 +1,72 @@
  // This file exists purely because xcode doesn't like header only targets, SPM is fine with them
  #import "private.h"
 +#import <Carbon/Carbon.h> // GetProcessForPID, ProcessSerialNumber
++#import <dispatch/dispatch.h>
++#import <stdatomic.h>
 +#import <string.h>        // memcpy, memset
-+#import <unistd.h>        // usleep
 +
 +// Private SkyLight (WindowServer) symbols. Same key-window sequence used by yabai and Amethyst.
 +// https://github.com/Hammerspoon/hammerspoon/issues/370#issuecomment-545545468
@@ -143,6 +159,16 @@ index 6b88639..ab0075f 100644
 +    SLPSPostEventRecordTo(psn, bytes);
 +}
 +
++// Bumped on every key request. A delayed handoff checks it and does nothing if a newer
++// navigation already started, so two in-flight key sequences cannot bounce windows.
++static _Atomic uint32_t aeroKeyGen = 0;
++
++static void aeroFinishKey(ProcessSerialNumber psn, uint32_t wid) {
++    // 0x200 == kCPSUserGenerated: mark the activation as user-initiated.
++    _SLPSSetFrontProcessWithOptions(&psn, wid, 0x200);
++    aeroPostKeyEvents(&psn, wid);
++}
++
 +void aeroMakeKeyWindow(pid_t pid, uint32_t wid, uint32_t previousWid) {
 +    ProcessSerialNumber psn;
 +#pragma clang diagnostic push
@@ -150,9 +176,13 @@ index 6b88639..ab0075f 100644
 +    if (GetProcessForPID(pid, &psn) != noErr) { return; }
 +#pragma clang diagnostic pop
 +
++    uint32_t gen = atomic_fetch_add_explicit(&aeroKeyGen, 1, memory_order_relaxed) + 1;
++
 +    // Same app is already frontmost. Release its current key window, wait, then name the new one.
 +    // yabai's focus_window_without_raise: the app snaps back to the previous window if these two
-+    // events arrive together. The caller raises the window before this when a handoff is needed.
++    // events arrive together. The wait must not run on this thread: it is the app's accessibility
++    // thread, and layout sets frames here. Sleeping on it leaves every window of the app hidden
++    // until the sleep ends, which is the flash while navigating.
 +    if (previousWid != 0 && previousWid != wid) {
 +        uint8_t bytes[0xf8] = {0};
 +        bytes[0x04] = 0xf8;
@@ -160,17 +190,22 @@ index 6b88639..ab0075f 100644
 +        bytes[0x8a] = 0x02;
 +        memcpy(bytes + 0x3c, &previousWid, sizeof(uint32_t));
 +        SLPSPostEventRecordTo(&psn, bytes);
-+        usleep(40000);
-+        bytes[0x8a] = 0x01;
-+        memcpy(bytes + 0x3c, &wid, sizeof(uint32_t));
-+        SLPSPostEventRecordTo(&psn, bytes);
++        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 40 * NSEC_PER_MSEC),
++                       dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
++            if (atomic_load_explicit(&aeroKeyGen, memory_order_relaxed) != gen) { return; }
++            uint8_t follow[0xf8] = {0};
++            follow[0x04] = 0xf8;
++            follow[0x08] = 0x0d;
++            follow[0x8a] = 0x01;
++            memcpy(follow + 0x3c, &wid, sizeof(uint32_t));
++            SLPSPostEventRecordTo(&psn, follow);
++            aeroFinishKey(psn, wid);
++        });
++        return;
 +    }
 +
-+    // 0x200 == kCPSUserGenerated: mark the activation as user-initiated.
-+    _SLPSSetFrontProcessWithOptions(&psn, wid, 0x200);
-+    aeroPostKeyEvents(&psn, wid);
++    aeroFinishKey(psn, wid);
 +}
-
 diff --git a/Sources/AppBundle/focus.swift b/Sources/AppBundle/focus.swift
 index 111fd4a..777b983 100644
 --- a/Sources/AppBundle/focus.swift
@@ -218,3 +253,28 @@ index d70519e..95c0cbd 100644
      if nativeFocused?.windowId != lastKnownNativeFocusedWindowId {
          _ = nativeFocused?.focusWindow()
          lastKnownNativeFocusedWindowId = nativeFocused?.windowId
+diff --git a/Sources/AppBundle/layout/refresh.swift b/Sources/AppBundle/layout/refresh.swift
+index 1111111..2222222 100644
+--- a/Sources/AppBundle/layout/refresh.swift
++++ b/Sources/AppBundle/layout/refresh.swift
+@@ -140,10 +140,20 @@
+     Workspace.garbageCollectUnusedWorkspaces()
+ }
+ 
++@MainActor private var suppressAxRefreshUntil: ContinuousClock.Instant? = nil
++
++@MainActor func suppressAxRefreshForFocus() {
++    // nativeFocus raises the window. The raise notifies, and that notification lays out every
++    // workspace, hiding the ones it does not consider visible. While Mod+H/L is repeating, those
++    // layouts overlap: every window disappears, then the next layout flashes it back.
++    suppressAxRefreshUntil = ContinuousClock.now + .milliseconds(400)
++}
++
+ func refreshObs(_: AXObserver, _: AXUIElement, notif: CFString, _: UnsafeMutableRawPointer?) {
+     let notif = notif as String
+     Task.startUnstructured { @MainActor in
+         if !TrayMenuModel.shared.isEnabled { return }
++        if let until = suppressAxRefreshUntil, ContinuousClock.now < until { return }
+         scheduleCancellableCompleteRefreshSession(.ax(notif))
+     }
+ }
