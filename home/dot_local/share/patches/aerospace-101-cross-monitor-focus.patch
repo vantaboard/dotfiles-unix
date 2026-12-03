@@ -301,11 +301,11 @@ index 1111111..2222222 100644
 -                    guard let windowToFocus = parent.children[ownIndex + direction.focusOffset]
 -                        .findLeafWindowRecursive(snappedTo: direction.opposite) else { return .fail(io.err(bugPrompt())) }
 -                    return .from(bool: windowToFocus.focusWindow())
-+                    // A floating companion of an app that already has a tiling window (a tiny
-+                    // side window next to its main window) must not be a directional step.
-+                    // macOS keys the main window instead, so Mod+L at the end bounces back.
-+                    // A floating window with no tiling sibling, such as System Settings, stays.
-+                    let skip = companionFloatingWindowIds(floatingWindows, workspace: target.workspace)
++                    // A floating companion of an app that already has a normal window must
++                    // not be a directional step, even when that window is on another workspace.
++                    // macOS keys the normal window instead, so the move leaves this workspace.
++                    // A floating window with no other window, such as System Settings, stays.
++                    let skip = companionFloatingWindowIds(floatingWindows)
 +                    var index = ownIndex + direction.focusOffset
 +                    while parent.children.indices.contains(index) {
 +                        guard let candidate = parent.children[index]
@@ -321,20 +321,18 @@ index 1111111..2222222 100644
                  } else {
                      return hitWorkspaceBoundaries(target, io, args, direction)
                  }
-@@ -125,6 +139,19 @@ struct FocusCommand: Command {
+@@ -125,6 +139,17 @@ struct FocusCommand: Command {
      return .from(bool: windowToFocus.focusWindow())
  }
  
-+@MainActor private func companionFloatingWindowIds(
-+    _ floatingWindows: [FloatingWindowData],
-+    workspace: Workspace,
-+) -> Set<UInt32> {
++@MainActor private func companionFloatingWindowIds(_ floatingWindows: [FloatingWindowData]) -> Set<UInt32> {
 +    let floatingIds = Set(floatingWindows.map(\.window.windowId))
-+    let appsWithTilingWindow = Set(workspace.allLeafWindowsRecursive.compactMap { window -> Int32? in
-+        floatingIds.contains(window.windowId) ? nil : window.app.pid
++    let appsWithNormalWindow = Set(Workspace.all.flatMap(\.allLeafWindowsRecursive).compactMap { window -> Int32? in
++        if floatingIds.contains(window.windowId) || window.parent is FloatingWindowsContainer { return nil }
++        return window.app.pid
 +    })
 +    return Set(floatingWindows.compactMap { data in
-+        appsWithTilingWindow.contains(data.window.app.pid) ? data.window.windowId : nil
++        appsWithNormalWindow.contains(data.window.app.pid) ? data.window.windowId : nil
 +    })
 +}
 +
