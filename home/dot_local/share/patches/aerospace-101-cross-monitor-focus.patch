@@ -202,12 +202,15 @@ index d70519e..95c0cbd 100644
  
  /// The data should flow (from nativeFocused to focused) and
  ///                      (from nativeFocused to lastKnownNativeFocusedWindowId)
-@@ -7,6 +15,12 @@
+@@ -7,6 +15,15 @@
      if nativeFocused?.parent is MacosPopupWindowsContainer {
          return
      }
 +    if let until = suppressForeignNativeFocusUntil {
 +        if ContinuousClock.now < until, nativeFocused?.windowId != focus.windowOrNil?.windowId {
++            // Remember it. Otherwise the same stale window looks new once the guard expires
++            // and the next directional move jumps to it.
++            lastKnownNativeFocusedWindowId = nativeFocused?.windowId
 +            return
 +        }
 +        suppressForeignNativeFocusUntil = nil
