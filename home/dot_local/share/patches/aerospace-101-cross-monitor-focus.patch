@@ -224,20 +224,20 @@ diff --git a/Sources/AppBundle/focusCache.swift b/Sources/AppBundle/focusCache.s
 index 1111111..2222222 100644
 --- a/Sources/AppBundle/focusCache.swift
 +++ b/Sources/AppBundle/focusCache.swift
-@@ -1,15 +1,36 @@
+@@ -1,15 +1,39 @@
  @MainActor private var lastKnownNativeFocusedWindowId: UInt32? = nil
 +// App that still owns the macOS key window after AeroSpace has moved on.
 +// One window id is not enough: an app's main window and a companion window
 +// can alternate, and a directional move then bounces between those two.
 +@MainActor private var stuckNativeAppPid: Int32? = nil
- 
++
 +@MainActor func ignoreStuckNativeKeyWindow() {
 +    guard let id = lastKnownNativeFocusedWindowId,
 +          id != focus.windowOrNil?.windowId,
 +          let window = Window.get(byId: id) else { return }
 +    stuckNativeAppPid = window.app.pid
 +}
-+
+ 
  /// The data should flow (from nativeFocused to focused) and
  ///                      (from nativeFocused to lastKnownNativeFocusedWindowId)
  /// Alternative names: takeFocusFromMacOs, syncFocusFromMacOs
@@ -246,16 +246,19 @@ index 1111111..2222222 100644
 +    if nativeFocused?.parent is MacosPopupWindowsContainer { return }
 +    // A floating window must not pull focus off the window a directional move just reached.
 +    if nativeFocused?.parent is FloatingWindowsContainer { return }
++    // A key window on a workspace that is not showing must not switch workspaces.
++    // That is an app whose other window lives elsewhere taking focus at the end of a walk.
++    if nativeFocused?.nodeWorkspace?.isVisible == false { return }
 +    let nativeId = nativeFocused?.windowId
 +    if nativeId == focus.windowOrNil?.windowId {
 +        lastKnownNativeFocusedWindowId = nativeId
 +        nativeFocused?.macAppUnsafe.lastNativeFocusedWindowId = nativeId
++        return
++    }
++    if let pid = stuckNativeAppPid, nativeFocused?.app.pid == pid {
          return
      }
 -    if nativeFocused?.windowId != lastKnownNativeFocusedWindowId {
-+    if let pid = stuckNativeAppPid, nativeFocused?.app.pid == pid {
-+        return
-+    }
 +    if nativeId != lastKnownNativeFocusedWindowId {
          _ = nativeFocused?.focusWindow()
 -        lastKnownNativeFocusedWindowId = nativeFocused?.windowId
@@ -321,10 +324,37 @@ index 1111111..2222222 100644
                  } else {
                      return hitWorkspaceBoundaries(target, io, args, direction)
                  }
-@@ -125,6 +139,17 @@ struct FocusCommand: Command {
+@@ -90,7 +104,14 @@ struct FocusCommand: Command {
+             }
+ 
+             if let targetMonitor = monitors.getOrNil(atIndex: index) {
+-                return .from(bool: targetMonitor.activeWorkspace.focusWorkspace())
++                let workspace = targetMonitor.activeWorkspace
++                // Don't walk onto a floating companion just because it is the focused
++                // window on the next monitor. Its app's normal window is elsewhere.
++                if let window = workspace.mostRecentWindowRecursive ?? workspace.anyLeafWindowRecursive,
++                   isCompanionFloating(window) {
++                    return .fail
++                }
++                return .from(bool: workspace.focusWorkspace())
+             } else {
+                 guard let wrapped = monitors.get(wrappingIndex: index) else { return .fail(io.err(bugPrompt("\(index) \(monitors)"))) }
+                 return hitAllMonitorsOuterFrameBoundaries(target, io, args, direction, wrapped)
+@@ -125,6 +146,28 @@ struct FocusCommand: Command {
      return .from(bool: windowToFocus.focusWindow())
  }
  
++@MainActor private func isCompanionFloating(_ window: Window) -> Bool {
++    guard window.parent is FloatingWindowsContainer else { return false }
++    return Workspace.all.contains { workspace in
++        workspace.allLeafWindowsRecursive.contains { other in
++            other.windowId != window.windowId
++                && other.app.pid == window.app.pid
++                && !(other.parent is FloatingWindowsContainer)
++        }
++    }
++}
++
 +@MainActor private func companionFloatingWindowIds(_ floatingWindows: [FloatingWindowData]) -> Set<UInt32> {
 +    let floatingIds = Set(floatingWindows.map(\.window.windowId))
 +    let appsWithNormalWindow = Set(Workspace.all.flatMap(\.allLeafWindowsRecursive).compactMap { window -> Int32? in
