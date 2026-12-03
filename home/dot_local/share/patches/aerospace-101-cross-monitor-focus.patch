@@ -207,52 +207,62 @@ index 6b88639..ab0075f 100644
 +    aeroFinishKey(psn, wid);
 +}
 diff --git a/Sources/AppBundle/focus.swift b/Sources/AppBundle/focus.swift
-index 111fd4a..777b983 100644
+index 1111111..2222222 100644
 --- a/Sources/AppBundle/focus.swift
 +++ b/Sources/AppBundle/focus.swift
-@@ -69,6 +69,9 @@ private struct FrozenFocus: AeroAny, Equatable, Sendable {
+@@ -69,6 +69,9 @@
      }
  
      _focus = newFocus.frozen
 +    if oldFocus.windowOrNil?.windowId != newFocus.windowOrNil?.windowId {
-+        beginSuppressingForeignNativeFocus()
++        ignoreStuckNativeKeyWindow()
 +    }
      let status = newFocus.workspace.workspaceMonitor.setActiveWorkspace(newFocus.workspace)
  
      newFocus.windowOrNil?.markAsMostRecentChild()
 diff --git a/Sources/AppBundle/focusCache.swift b/Sources/AppBundle/focusCache.swift
-index d70519e..95c0cbd 100644
+index 1111111..2222222 100644
 --- a/Sources/AppBundle/focusCache.swift
 +++ b/Sources/AppBundle/focusCache.swift
-@@ -1,4 +1,12 @@
+@@ -1,5 +1,15 @@
  @MainActor private var lastKnownNativeFocusedWindowId: UInt32? = nil
-+// After AeroSpace moves focus, macOS still reports the previous key window until nativeFocus
-+// finishes. Adopting it focuses that window and cancels the in-flight key, so a slow
-+// directional move loops back to the window macOS has not left yet.
-+@MainActor private var suppressForeignNativeFocusUntil: ContinuousClock.Instant? = nil
-+
-+@MainActor func beginSuppressingForeignNativeFocus() {
-+    suppressForeignNativeFocusUntil = ContinuousClock.now + .milliseconds(500)
-+}
++// macOS keeps reporting this key window after AeroSpace has moved on. Adopting it
++// pulls focus back, so Mod+L on the rightmost window jumps to the leftmost.
++@MainActor private var stuckNativeWindowId: UInt32? = nil
  
++@MainActor func ignoreStuckNativeKeyWindow() {
++    let focusedId = focus.windowOrNil?.windowId
++    if lastKnownNativeFocusedWindowId != focusedId {
++        stuckNativeWindowId = lastKnownNativeFocusedWindowId
++    }
++}
++
  /// The data should flow (from nativeFocused to focused) and
  ///                      (from nativeFocused to lastKnownNativeFocusedWindowId)
-@@ -7,6 +15,15 @@
+ /// Alternative names: takeFocusFromMacOs, syncFocusFromMacOs
+@@ -7,9 +17,19 @@
      if nativeFocused?.parent is MacosPopupWindowsContainer {
          return
      }
-+    if let until = suppressForeignNativeFocusUntil {
-+        if ContinuousClock.now < until, nativeFocused?.windowId != focus.windowOrNil?.windowId {
-+            // Remember it. Otherwise the same stale window looks new once the guard expires
-+            // and the next directional move jumps to it.
-+            lastKnownNativeFocusedWindowId = nativeFocused?.windowId
-+            return
-+        }
-+        suppressForeignNativeFocusUntil = nil
+-    if nativeFocused?.windowId != lastKnownNativeFocusedWindowId {
++    let nativeId = nativeFocused?.windowId
++    if nativeId == focus.windowOrNil?.windowId {
++        lastKnownNativeFocusedWindowId = nativeId
++        nativeFocused?.macAppUnsafe.lastNativeFocusedWindowId = nativeId
++        return
 +    }
-     if nativeFocused?.windowId != lastKnownNativeFocusedWindowId {
++    if nativeId != nil, nativeId == stuckNativeWindowId {
++        return
++    }
++    if nativeId != lastKnownNativeFocusedWindowId {
          _ = nativeFocused?.focusWindow()
-         lastKnownNativeFocusedWindowId = nativeFocused?.windowId
+-        lastKnownNativeFocusedWindowId = nativeFocused?.windowId
++        lastKnownNativeFocusedWindowId = nativeId
++        stuckNativeWindowId = nil
+     }
+-    nativeFocused?.macAppUnsafe.lastNativeFocusedWindowId = nativeFocused?.windowId
++    nativeFocused?.macAppUnsafe.lastNativeFocusedWindowId = nativeId
+ }
 diff --git a/Sources/AppBundle/layout/refresh.swift b/Sources/AppBundle/layout/refresh.swift
 index 1111111..2222222 100644
 --- a/Sources/AppBundle/layout/refresh.swift
