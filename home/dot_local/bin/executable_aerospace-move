@@ -2,7 +2,10 @@
 # Usage: aerospace-move left|right|up|down
 #
 # Reorder the focused window inside the workspace. left/right at the workspace
-# edge move it onto the workspace shown on the monitor in that direction.
+# edge first break the window off its stack (patched AeroSpace: window takes
+# half the workspace, the rest of the stack the other half); once it is already
+# isolated at the edge it moves onto the workspace shown on the monitor in that
+# direction.
 set -uo pipefail
 
 # Tests set AEROSPACE_BAR_KEEP_PATH so a mock earlier in PATH still wins.

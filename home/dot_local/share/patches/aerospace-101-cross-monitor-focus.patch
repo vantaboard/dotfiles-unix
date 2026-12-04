@@ -369,3 +369,23 @@ index 1111111..2222222 100644
  @MainActor private func makeFloatingWindowsSeenAsTiling(workspace: Workspace) async -> [FloatingWindowData] {
      let mruBefore = workspace.mostRecentWindowRecursive
      defer {
+diff --git a/Sources/AppBundle/command/impl/MoveCommand.swift b/Sources/AppBundle/command/impl/MoveCommand.swift
+index 928a939..6949b75 100644
+--- a/Sources/AppBundle/command/impl/MoveCommand.swift
++++ b/Sources/AppBundle/command/impl/MoveCommand.swift
+@@ -63,6 +63,15 @@ struct MoveCommand: Command {
+                     return .succ
+             }
+         case .allMonitorsOuterFrame:
++            // Break the window off its stack first: wrap the whole workspace root in a tiles container so that
++            // the window takes one half and the remaining stack takes the other. Only a window that is already
++            // isolated at the edge moves on to the adjacent monitor.
++            let root = workspace.rootTilingContainer
++            let isIsolated = window.parent === root && root.layout == .tiles && root.orientation == direction.orientation
++            if root.allLeafWindowsRecursive.count > 1 && !isIsolated {
++                createImplicitContainerAndMoveWindow(window, workspace, direction)
++                return .succ
++            }
+             guard let (monitors, index) = window.nodeMonitor?.findRelativeMonitor(inDirection: direction) else {
+                 return .fail(io.err("Should never happen. Can't find the current monitor"))
+             }
