@@ -389,3 +389,18 @@ index 928a939..6949b75 100644
              guard let (monitors, index) = window.nodeMonitor?.findRelativeMonitor(inDirection: direction) else {
                  return .fail(io.err("Should never happen. Can't find the current monitor"))
              }
+diff --git a/Sources/AppBundle/tree/TilingContainer.swift b/Sources/AppBundle/tree/TilingContainer.swift
+index eefb771..938058e 100644
+--- a/Sources/AppBundle/tree/TilingContainer.swift
++++ b/Sources/AppBundle/tree/TilingContainer.swift
+@@ -46,7 +46,9 @@ extension TilingContainer {
+     }
+ 
+     func normalizeOppositeOrientationForNestedContainers() {
+-        if orientation == (parent as? TilingContainer)?.orientation {
++        // An accordion's orientation decides whether its windows overlap horizontally or vertically, so it is part
++        // of the stack's look rather than redundant nesting. Flipping it would turn a horizontal stack vertical.
++        if layout == .tiles && orientation == (parent as? TilingContainer)?.orientation {
+             _orientation = orientation.opposite
+         }
+         for child in children {
