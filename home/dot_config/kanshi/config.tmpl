@@ -13,12 +13,14 @@
 # the empty string (not "Unknown"), so the match is "make model " with a
 # trailing space — otherwise the profile lists 4 outputs, 4 heads are
 # connected, and nothing matches (laptop stays on, order is whatever Sway
-# defaulted to).
+# defaulted to). The internal panel uses the same identifier: eDP-1 follows
+# whichever GPU owns the mux, so a connector name stops matching after the
+# panel moves (the Intel output then stays on beside the dock).
 {{- range $layouts }}
 {{- if and (ne .name "undocked") (ne .laptop "enable") }}
 
 profile {{ .name }} {
-    output {{ $laptopMatch }} disable
+    output {{ $laptopMatch | quote }} disable
 {{- range .arrange }}
 {{- $dev := index $devices .device }}
 {{- $serial := index $dev "serial" | default "" }}
@@ -34,6 +36,6 @@ profile {{ .name }} {
 {{- end }}
 
 profile undocked {
-    output {{ $laptopMatch }} enable{{ if $laptopMode }} mode {{ $laptopMode }}{{ end }} position 0,0
+    output {{ $laptopMatch | quote }} enable{{ if $laptopMode }} mode {{ $laptopMode }}{{ end }} position 0,0
     exec $HOME/.config/kanshi/postswitch.d/10-sway
 }

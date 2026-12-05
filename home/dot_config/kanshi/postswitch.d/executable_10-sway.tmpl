@@ -4,6 +4,17 @@ set -euo pipefail
 OTD_ARTIST="0:0:OpenTabletDriver_Virtual_Artist_Tablet"
 OTD_POINTER="0:0:OpenTabletDriver_Virtual_Tablet"
 
+# Connector names are single tokens. An EDID description has spaces and must be
+# quoted or sway parses it as several commands.
+sway_id() {
+    local name="$1"
+    if [[ "$name" == *[[:space:]]* ]]; then
+        printf '"%s"' "$name"
+    else
+        printf '%s' "$name"
+    fi
+}
+
 matched="$("$HOME/.local/bin/sway-displays" match)"
 laptop_name="$(jq -r '.laptop.name' <<<"$matched")"
 laptop_mode="$(jq -r '.laptop.mode // empty' <<<"$matched")"
@@ -14,7 +25,7 @@ mapfile -t MONITOR_ARRAY < <(jq -r '.outputs[].name' <<<"$matched")
 LAYOUT_OUTPUT=""
 if [[ "${#MONITOR_ARRAY[@]}" -eq 0 ]]; then
     MONITOR_ARRAY=("$laptop_name")
-    LAYOUT_OUTPUT="output ${laptop_name} enable"
+    LAYOUT_OUTPUT="output $(sway_id "$laptop_name") enable"
     [[ -n "$laptop_mode" ]] && LAYOUT_OUTPUT+=" mode ${laptop_mode}"
     LAYOUT_OUTPUT+=" position 0,0\n"
 else
@@ -22,7 +33,22 @@ else
         LAYOUT_OUTPUT+="output ${name} position ${x} ${y}\n"
     done < <(jq -r '.outputs[] | [.name, (.x|tostring), (.y|tostring)] | @tsv' <<<"$matched")
     if [[ "$laptop_action" == "disable" ]]; then
-        LAYOUT_OUTPUT+="output ${laptop_name} disable\n"
+        LAYOUT_OUTPUT+="output $(sway_id "$laptop_name") disable\n"
+        # Any connected head that is not one of the arranged monitors (the
+        # panel after a mux move, a renamed connector) stays enabled unless
+        # the config names it. Unlisted outputs are turned on at reload.
+        if [[ -n "${SWAYSOCK:-}" ]] && command -v swaymsg >/dev/null 2>&1; then
+            while IFS= read -r extra; do
+                [[ -z "$extra" ]] && continue
+                keep=0
+                for name in "${MONITOR_ARRAY[@]}"; do
+                    [[ "$extra" == "$name" ]] && keep=1 && break
+                done
+                [[ "$keep" -eq 1 ]] && continue
+                [[ "$extra" == "$laptop_name" ]] && continue
+                LAYOUT_OUTPUT+="output $(sway_id "$extra") disable\n"
+            done < <(swaymsg -t get_outputs | jq -r '.[].name')
+        fi
     fi
 fi
 
@@ -36,7 +62,7 @@ CONFIG_OUTPUT+="${LAYOUT_OUTPUT}\n"
 # come before the first line that references it. A `workspace $ws0 ...` emitted
 # before `set $ws0 ...` would be created with the literal name "$ws0".
 for i in $(seq 0 $((${#MONITOR_ARRAY[@]}-1))); do
-    CONFIG_OUTPUT+="set \$screen$i ${MONITOR_ARRAY[$i]}\n"
+    CONFIG_OUTPUT+="set \$screen$i $(sway_id "${MONITOR_ARRAY[$i]}")\n"
 done
 
 # Artist Mode virtual tablet is mapped by Sway. Pin it to the Kamvas so the

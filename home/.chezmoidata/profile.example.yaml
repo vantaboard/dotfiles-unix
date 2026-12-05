@@ -163,7 +163,9 @@ profile_example:
   # Machine-specific. Empty layouts → laptop panel only. Put real EDID
   # descriptions in gitignored profile.yaml, for example:
   #   displays:
-  #     laptop: { match: eDP-1, mode: 1920x1080@60Hz }
+  #     # Match the panel by "make model serial" (Unknown if a field is missing).
+  #     # eDP-1 follows whichever GPU owns the mux and stops matching when it moves.
+  #     laptop: { match: "Make Model Serial", mode: 1920x1080@60Hz }
   #     devices:
   #       left: { description: "Make Model SERIAL", serial: SERIAL, mode: 1920x1080@60Hz }
   #       tablet: { description: "Make Model", make: Make, model: Model, map_tablet: true }
