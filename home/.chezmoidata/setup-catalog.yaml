@@ -597,7 +597,7 @@ setup_catalog:
       category: system
       label: Hibernate resume configuration
       default: true
-      description: derives resume=UUID and resume_offset from the active swap file into a GRUB drop-in plus initramfs conf
+      description: derives resume=UUID and resume_offset from the active swap file into a GRUB drop-in plus initramfs conf, and allows the active session to hibernate despite Ubuntu's polkit deny
       system_deploy: hibernate
     signed_hibernate:
       category: system

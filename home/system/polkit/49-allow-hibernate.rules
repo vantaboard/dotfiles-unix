@@ -1,0 +1,14 @@
+// Ubuntu's com.ubuntu.desktop.rules returns NO for every hibernate action,
+// which is why systemctl hibernate fails with "Access denied" even when the
+// kernel and swap file are ready. This file sorts first (49 < com) and
+// restores the upstream default: an active local session may hibernate.
+// Inactive sessions fall through to that deny. Inhibitors are unchanged.
+polkit.addRule(function(action, subject) {
+    if ((action.id == "org.freedesktop.login1.hibernate" ||
+         action.id == "org.freedesktop.login1.hibernate-multiple-sessions" ||
+         action.id == "org.freedesktop.login1.handle-hibernate-key" ||
+         action.id == "org.freedesktop.upower.hibernate") &&
+        subject.active === true && subject.local === true) {
+        return polkit.Result.YES;
+    }
+});
