@@ -1,0 +1,26 @@
+#!/bin/sh
+# Sign in-tree modules of a *-sighib kernel with the enrolled module MOK.
+# bindeb-pkg strips the signatures CONFIG_MODULE_SIG_ALL appended, and
+# integrity lockdown then refuses to load nvme.ko, so the root disk never
+# appears. This runs before dkms and initramfs-tools. DKMS signs its own
+# modules with the same key. Stock kernels are left alone.
+set -eu
+
+version="${1:-}"
+case "$version" in
+  *-sighib) ;;
+  *) exit 0 ;;
+esac
+
+key=/var/lib/shim-signed/mok/MOK.priv
+cert=/var/lib/shim-signed/mok/MOK.der
+moddir=/lib/modules/$version
+
+if [ ! -d "$moddir" ] || [ ! -f "$key" ] || [ ! -f "$cert" ]; then
+  echo "00-sign-sighib-modules: missing $moddir or the module MOK" >&2
+  exit 1
+fi
+
+find "$moddir" -type f -name '*.ko' ! -path '*/updates/dkms/*' -print0 |
+  xargs -0 -r -P "$(nproc)" -n 1 kmodsign sha512 "$key" "$cert"
+echo "00-sign-sighib-modules: signed in-tree modules for $version"

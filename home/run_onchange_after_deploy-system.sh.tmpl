@@ -32,6 +32,7 @@ SOURCE="{{ .chezmoi.sourceDir }}/system"
 # hash: {{ include "system/bin/iwlwifi-recover" | sha256sum }}
 # hash: {{ include "system/systemd/iwlwifi-recover.service" | sha256sum }}
 # hash: {{ include "system/systemd-sleep/iwlwifi-recover" | sha256sum }}
+# hash: {{ include "system/kernel/postinst.d/00-sign-sighib-modules" | sha256sum }}
 # hash: {{ include "system/kernel/postinst.d/zz-sign-sighib" | sha256sum }}
 
 deploy_file() {
@@ -361,6 +362,8 @@ if has_deploy hibernate && [[ -d /etc/default/grub.d ]] && command -v update-gru
 fi
 
 if has_deploy signed_hibernate; then
+  deploy_file "$SOURCE/kernel/postinst.d/00-sign-sighib-modules" \
+    /etc/kernel/postinst.d/00-sign-sighib-modules 755
   deploy_file "$SOURCE/kernel/postinst.d/zz-sign-sighib" \
     /etc/kernel/postinst.d/zz-sign-sighib 755
   shopt -s nullglob
