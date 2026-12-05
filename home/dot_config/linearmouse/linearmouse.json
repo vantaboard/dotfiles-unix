@@ -1,11 +1,22 @@
 {
   "schemes": [
     {
+      "device": {
+        "category": "mouse"
+      },
       "scrolling": {
         "distance": {
           "vertical": 3,
           "horizontal": 3
         }
+      },
+      "pointer": {
+        "disableAcceleration": true
+      }
+    },
+    {
+      "device": {
+        "category": "trackpad"
       },
       "pointer": {
         "disableAcceleration": true
