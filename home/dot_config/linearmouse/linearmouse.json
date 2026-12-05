@@ -1,8 +1,10 @@
 {
   "schemes": [
     {
-      "device": {
-        "category": "mouse"
+      "if": {
+        "device": {
+          "category": "mouse"
+        }
       },
       "scrolling": {
         "distance": {
@@ -15,8 +17,10 @@
       }
     },
     {
-      "device": {
-        "category": "trackpad"
+      "if": {
+        "device": {
+          "category": "trackpad"
+        }
       },
       "pointer": {
         "disableAcceleration": true
