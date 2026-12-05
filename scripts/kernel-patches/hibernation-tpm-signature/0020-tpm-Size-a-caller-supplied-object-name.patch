@@ -1,0 +1,40 @@
+From 016640e88eef92b137c7abea7b5c7bcea8b13c8b Mon Sep 17 00:00:00 2001
+From: Brighten Tompkins <brightenqtompkins@gmail.com>
+Date: Sat, 5 Dec 2026 12:00:16 -0800
+Subject: [PATCH] tpm: Size a caller-supplied object name
+
+tpm_buf_append_name() only recorded the name length when it read the
+name itself. CreateLoaded passes the null primary name in, so the
+HMAC covered an uninitialized length and the TPM rejected the
+hibernation signing key with session bad auth (0x9a2).
+
+Co-authored-by: Cursor <cursoragent@cursor.com>
+---
+ drivers/char/tpm/tpm2-sessions.c | 10 ++++++----
+ 1 file changed, 6 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/char/tpm/tpm2-sessions.c b/drivers/char/tpm/tpm2-sessions.c
+index 65eebcc2a..22a5402ff 100644
+--- a/drivers/char/tpm/tpm2-sessions.c
++++ b/drivers/char/tpm/tpm2-sessions.c
+@@ -336,11 +336,13 @@ int tpm_buf_append_name(struct tpm_chip *chip, struct tpm_buf *buf,
+ 	    mso == TPM2_MSO_NVRAM) {
+ 		if (!name) {
+ 			ret = tpm2_read_public(chip, handle, auth->name[slot]);
+-			if (ret < 0)
+-				goto err;
+-
+-			name_size_alg = ret;
++		} else {
++			ret = name_size(name);
+ 		}
++		if (ret < 0)
++			goto err;
++
++		name_size_alg = ret;
+ 	} else {
+ 		if (name) {
+ 			dev_err(&chip->dev, "handle 0x%08x does not use a name\n",
+-- 
+2.53.0
+

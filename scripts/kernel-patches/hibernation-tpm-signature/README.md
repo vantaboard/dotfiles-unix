@@ -24,6 +24,10 @@ encrypted, so confidentiality lockdown still blocks hibernation.
 - `TPM2_NULL_NAME_SIZE` is defined as `TPM2_NAME_SIZE` (34).
 - The stock `vmlinuz-7.0.0-44-generic` has no `.sbat` section. Do not invent
   one. `scripts/signed-hibernate-kernel` copies `.sbat` only when it exists.
+- Ubuntu's `tpm_buf_append_name()` records a name's length only when it reads
+  the name itself. `CreateLoaded` passes the null primary's name in, so the
+  session HMAC used an uninitialized length and the TPM returned `0x9a2`
+  (session bad auth, printed as 2466). Patch 0020 sizes a caller-supplied name.
 
 The NV index in the series is a placeholder. Re-vendor when a later revision
 of the series changes the on-disk format.
