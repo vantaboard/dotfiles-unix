@@ -31,6 +31,14 @@ while IFS= read -r name; do
 done < <(osascript -l JavaScript <<'JS'
 function run() {
   ObjC.import("AppKit");
+  ObjC.import("CoreGraphics");
+  var se = Application("System Events");
+  var desks = se.desktops();
+  var names = [];
+  for (var i = 0; i < desks.length; i++) names.push(desks[i].displayName());
+  // NSScreen and System Events name the built-in panel differently
+  // ("Built-in Retina Display" vs "Built-in Liquid Retina XDR Display").
+  var builtin = names.filter(function (n) { return n.indexOf("Built-in") === 0; })[0];
   var all = $.NSScreen.screens;
   var screens = [];
   for (var i = 0; i < all.count; i++) screens.push(all.objectAtIndex(i));
@@ -38,15 +46,13 @@ function run() {
   var ordered = [];
   var seen = {};
   for (var i = 0; i < screens.length; i++) {
-    var name = screens[i].localizedName.js;
+    var id = screens[i].deviceDescription.objectForKey("NSScreenNumber").unsignedIntValue;
+    var name = builtin && $.CGDisplayIsBuiltin(id) ? builtin : screens[i].localizedName.js;
     ordered.push(name);
     seen[name] = true;
   }
-  var se = Application("System Events");
-  var desks = se.desktops();
-  for (var i = 0; i < desks.length; i++) {
-    var name = desks[i].displayName();
-    if (!seen[name]) ordered.push(name);
+  for (var i = 0; i < names.length; i++) {
+    if (!seen[names[i]]) ordered.push(names[i]);
   }
   return ordered.join("\n");
 }
