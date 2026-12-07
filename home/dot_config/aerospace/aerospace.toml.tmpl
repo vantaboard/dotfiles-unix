@@ -49,8 +49,8 @@ gaps.outer.left = 24
 gaps.outer.right = 24
 gaps.outer.top = 8
 {{- if index $f "sketchybar" }}
-# Room for bottom SketchyBar (Waybar height ≈ 26).
-gaps.outer.bottom = 34
+# Room for bottom SketchyBar (26px bar) plus breathing room above it.
+gaps.outer.bottom = 44
 {{- else }}
 gaps.outer.bottom = 8
 {{- end }}
