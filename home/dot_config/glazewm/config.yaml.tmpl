@@ -5,7 +5,9 @@
 # https://github.com/glzr-io/glazewm
 
 general:
-  startup_commands: []
+  # Hide ASUS ArmouryCrateKeyControl's empty MainWindow from the taskbar.
+  startup_commands:
+    - 'shell-exec powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File %USERPROFILE%\\.local\\share\\glazewm\\hide-armoury-taskbar.ps1'
   shutdown_commands: []
   config_reload_commands: []
   focus_follows_cursor: false
@@ -109,6 +111,7 @@ window_rules:
   - commands: ['ignore']
     match:
       - window_process: { equals: 'zebar' }
+      - window_process: { equals: 'ArmouryCrateKeyControl' }
       - window_title: { regex: '[Pp]icture.in.[Pp]icture' }
         window_class: { regex: 'Chrome_WidgetWin_1|MozillaDialogClass' }
       - window_process: { equals: 'PowerToys' }

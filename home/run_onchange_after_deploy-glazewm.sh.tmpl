@@ -17,6 +17,7 @@ set -euo pipefail
 # hash: {{ include "dot_local/share/glazewm/glazewm-build-patched.ps1" | sha256sum }}
 # hash: {{ include "dot_local/share/glazewm/lock-workstation.ps1" | sha256sum }}
 # hash: {{ include "dot_local/share/glazewm/setup-win-keys.ps1" | sha256sum }}
+# hash: {{ include "dot_local/share/glazewm/hide-armoury-taskbar.ps1" | sha256sum }}
 # hash: {{ include "dot_local/share/patches/glazewm-1480-late-fixes.patch" | sha256sum }}
 
 if [[ "${CHEZMOI_CI:-}" == "1" || "${CHEZMOI_SKIP_GLAZEWM_DEPLOY:-}" == "1" ]]; then
@@ -40,6 +41,7 @@ SRC_CONFIG="{{ .chezmoi.homeDir }}/.config/glazewm/config.yaml"
 SRC_SCRIPT="{{ .chezmoi.homeDir }}/.local/share/glazewm/glazewm-build-patched.ps1"
 SRC_LOCK="{{ .chezmoi.homeDir }}/.local/share/glazewm/lock-workstation.ps1"
 SRC_WINKEYS="{{ .chezmoi.homeDir }}/.local/share/glazewm/setup-win-keys.ps1"
+SRC_ARMOURY="{{ .chezmoi.homeDir }}/.local/share/glazewm/hide-armoury-taskbar.ps1"
 SRC_PATCH="{{ .chezmoi.homeDir }}/.local/share/patches/glazewm-1480-late-fixes.patch"
 SRC_WRAPPER="{{ .chezmoi.homeDir }}/.local/bin/glazewm-build-patched"
 
@@ -47,6 +49,7 @@ SRC_WRAPPER="{{ .chezmoi.homeDir }}/.local/bin/glazewm-build-patched"
 [[ -f "$SRC_SCRIPT" ]] || die "missing $SRC_SCRIPT"
 [[ -f "$SRC_LOCK" ]] || die "missing $SRC_LOCK"
 [[ -f "$SRC_WINKEYS" ]] || die "missing $SRC_WINKEYS"
+[[ -f "$SRC_ARMOURY" ]] || die "missing $SRC_ARMOURY"
 [[ -f "$SRC_PATCH" ]] || die "missing $SRC_PATCH"
 
 DEST_CONFIG_DIR="$WIN_HOME_UNIX/.glzr/glazewm"
@@ -58,12 +61,14 @@ install -m 644 "$SRC_CONFIG" "$DEST_CONFIG_DIR/config.yaml"
 install -m 644 "$SRC_SCRIPT" "$DEST_SHARE/glazewm-build-patched.ps1"
 install -m 644 "$SRC_LOCK" "$DEST_SHARE/lock-workstation.ps1"
 install -m 644 "$SRC_WINKEYS" "$DEST_SHARE/setup-win-keys.ps1"
+install -m 644 "$SRC_ARMOURY" "$DEST_SHARE/hide-armoury-taskbar.ps1"
 install -m 644 "$SRC_PATCH" "$DEST_PATCH_DIR/glazewm-1480-late-fixes.patch"
 
 echo "deploy-glazewm: wrote $DEST_CONFIG_DIR/config.yaml"
 echo "deploy-glazewm: wrote $DEST_SHARE/glazewm-build-patched.ps1"
 echo "deploy-glazewm: wrote $DEST_SHARE/lock-workstation.ps1"
 echo "deploy-glazewm: wrote $DEST_SHARE/setup-win-keys.ps1"
+echo "deploy-glazewm: wrote $DEST_SHARE/hide-armoury-taskbar.ps1"
 echo "deploy-glazewm: wrote $DEST_PATCH_DIR/glazewm-1480-late-fixes.patch"
 
 # Free Win+L for GlazeWM focus-right. Needs elevation once to create the
