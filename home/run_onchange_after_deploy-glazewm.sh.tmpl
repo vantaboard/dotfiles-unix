@@ -9,15 +9,21 @@
 {{- $isWSL := or $wslEnv $kernelWSL -}}
 {{- if and $isWSL (index $f "glazewm") -}}
 #!/bin/bash
-# Deploy GlazeWM config + build script into the Windows user profile.
-# Re-runs when the config, build script, or late-fixes patch change.
+# Deploy GlazeWM + Zebar config into the Windows user profile.
+# Re-runs when the config, scripts, pack, or late-fixes patch change.
 set -euo pipefail
 
 # hash: {{ include "dot_config/glazewm/config.yaml.tmpl" | sha256sum }}
+# hash: {{ include "dot_config/zebar/settings.json" | sha256sum }}
+# hash: {{ include "dot_config/zebar/hipster-green/zpack.json" | sha256sum }}
+# hash: {{ include "dot_config/zebar/hipster-green/status.html" | sha256sum }}
+# hash: {{ include "dot_config/zebar/hipster-green/styles.css" | sha256sum }}
 # hash: {{ include "dot_local/share/glazewm/glazewm-build-patched.ps1" | sha256sum }}
 # hash: {{ include "dot_local/share/glazewm/lock-workstation.ps1" | sha256sum }}
 # hash: {{ include "dot_local/share/glazewm/setup-win-keys.ps1" | sha256sum }}
 # hash: {{ include "dot_local/share/glazewm/hide-armoury-taskbar.ps1" | sha256sum }}
+# hash: {{ include "dot_local/share/glazewm/hide-taskbar.ps1" | sha256sum }}
+# hash: {{ include "dot_local/share/glazewm/install-zebar.ps1" | sha256sum }}
 # hash: {{ include "dot_local/share/patches/glazewm-1480-late-fixes.patch" | sha256sum }}
 
 if [[ "${CHEZMOI_CI:-}" == "1" || "${CHEZMOI_SKIP_GLAZEWM_DEPLOY:-}" == "1" ]]; then
@@ -38,37 +44,48 @@ WIN_HOME="$(powershell.exe -NoProfile -Command '[Environment]::GetFolderPath("Us
 WIN_HOME_UNIX="$(wslpath -u "$WIN_HOME")"
 
 SRC_CONFIG="{{ .chezmoi.homeDir }}/.config/glazewm/config.yaml"
+SRC_ZEBAR="{{ .chezmoi.homeDir }}/.config/zebar"
 SRC_SCRIPT="{{ .chezmoi.homeDir }}/.local/share/glazewm/glazewm-build-patched.ps1"
 SRC_LOCK="{{ .chezmoi.homeDir }}/.local/share/glazewm/lock-workstation.ps1"
 SRC_WINKEYS="{{ .chezmoi.homeDir }}/.local/share/glazewm/setup-win-keys.ps1"
 SRC_ARMOURY="{{ .chezmoi.homeDir }}/.local/share/glazewm/hide-armoury-taskbar.ps1"
+SRC_TASKBAR="{{ .chezmoi.homeDir }}/.local/share/glazewm/hide-taskbar.ps1"
+SRC_ZEBAR_INSTALL="{{ .chezmoi.homeDir }}/.local/share/glazewm/install-zebar.ps1"
 SRC_PATCH="{{ .chezmoi.homeDir }}/.local/share/patches/glazewm-1480-late-fixes.patch"
 SRC_WRAPPER="{{ .chezmoi.homeDir }}/.local/bin/glazewm-build-patched"
 
 [[ -f "$SRC_CONFIG" ]] || die "missing $SRC_CONFIG (chezmoi apply first)"
+[[ -d "$SRC_ZEBAR" ]] || die "missing $SRC_ZEBAR"
 [[ -f "$SRC_SCRIPT" ]] || die "missing $SRC_SCRIPT"
 [[ -f "$SRC_LOCK" ]] || die "missing $SRC_LOCK"
 [[ -f "$SRC_WINKEYS" ]] || die "missing $SRC_WINKEYS"
 [[ -f "$SRC_ARMOURY" ]] || die "missing $SRC_ARMOURY"
+[[ -f "$SRC_TASKBAR" ]] || die "missing $SRC_TASKBAR"
+[[ -f "$SRC_ZEBAR_INSTALL" ]] || die "missing $SRC_ZEBAR_INSTALL"
 [[ -f "$SRC_PATCH" ]] || die "missing $SRC_PATCH"
 
 DEST_CONFIG_DIR="$WIN_HOME_UNIX/.glzr/glazewm"
+DEST_ZEBAR="$WIN_HOME_UNIX/.glzr/zebar"
 DEST_SHARE="$WIN_HOME_UNIX/.local/share/glazewm"
 DEST_PATCH_DIR="$WIN_HOME_UNIX/.local/share/patches"
 
-mkdir -p "$DEST_CONFIG_DIR" "$DEST_SHARE" "$DEST_PATCH_DIR"
+mkdir -p "$DEST_CONFIG_DIR" "$DEST_ZEBAR/hipster-green" "$DEST_SHARE" "$DEST_PATCH_DIR"
 install -m 644 "$SRC_CONFIG" "$DEST_CONFIG_DIR/config.yaml"
+install -m 644 "$SRC_ZEBAR/settings.json" "$DEST_ZEBAR/settings.json"
+install -m 644 "$SRC_ZEBAR/hipster-green/zpack.json" "$DEST_ZEBAR/hipster-green/zpack.json"
+install -m 644 "$SRC_ZEBAR/hipster-green/status.html" "$DEST_ZEBAR/hipster-green/status.html"
+install -m 644 "$SRC_ZEBAR/hipster-green/styles.css" "$DEST_ZEBAR/hipster-green/styles.css"
 install -m 644 "$SRC_SCRIPT" "$DEST_SHARE/glazewm-build-patched.ps1"
 install -m 644 "$SRC_LOCK" "$DEST_SHARE/lock-workstation.ps1"
 install -m 644 "$SRC_WINKEYS" "$DEST_SHARE/setup-win-keys.ps1"
 install -m 644 "$SRC_ARMOURY" "$DEST_SHARE/hide-armoury-taskbar.ps1"
+install -m 644 "$SRC_TASKBAR" "$DEST_SHARE/hide-taskbar.ps1"
+install -m 644 "$SRC_ZEBAR_INSTALL" "$DEST_SHARE/install-zebar.ps1"
 install -m 644 "$SRC_PATCH" "$DEST_PATCH_DIR/glazewm-1480-late-fixes.patch"
 
 echo "deploy-glazewm: wrote $DEST_CONFIG_DIR/config.yaml"
-echo "deploy-glazewm: wrote $DEST_SHARE/glazewm-build-patched.ps1"
-echo "deploy-glazewm: wrote $DEST_SHARE/lock-workstation.ps1"
-echo "deploy-glazewm: wrote $DEST_SHARE/setup-win-keys.ps1"
-echo "deploy-glazewm: wrote $DEST_SHARE/hide-armoury-taskbar.ps1"
+echo "deploy-glazewm: wrote $DEST_ZEBAR/{settings.json,hipster-green/*}"
+echo "deploy-glazewm: wrote $DEST_SHARE/{lock,setup-win-keys,hide-armoury,hide-taskbar,install-zebar}"
 echo "deploy-glazewm: wrote $DEST_PATCH_DIR/glazewm-1480-late-fixes.patch"
 
 # Free Win+L for GlazeWM focus-right. Needs elevation once to create the
@@ -94,6 +111,17 @@ if (( need_winkeys )); then
 exit \$p.ExitCode
 " | tr -d '\r' || echo "deploy-glazewm: WARN: setup-win-keys failed; Win+L may still lock" >&2
 fi
+
+# Install Zebar if missing (idempotent).
+DEST_ZEBAR_INSTALL_WIN="$(wslpath -w "$DEST_SHARE/install-zebar.ps1")"
+echo "deploy-glazewm: ensuring Zebar is installed..."
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$DEST_ZEBAR_INSTALL_WIN" | tr -d '\r' \
+  || echo "deploy-glazewm: WARN: install-zebar failed" >&2
+
+# Auto-hide the Windows taskbar in favor of Zebar.
+DEST_TASKBAR_WIN="$(wslpath -w "$DEST_SHARE/hide-taskbar.ps1")"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$DEST_TASKBAR_WIN" | tr -d '\r' \
+  || echo "deploy-glazewm: WARN: hide-taskbar failed" >&2
 
 # Reload a running GlazeWM so keybinding/config edits take effect.
 CLI=""
@@ -122,6 +150,30 @@ if [[ -n "$CLI" ]]; then
   fi
 else
   echo "deploy-glazewm: GlazeWM not installed yet; run: glazewm-build-patched -Bootstrap"
+fi
+
+# Restart Zebar so the hipster-green pack is picked up.
+if powershell.exe -NoProfile -Command "Get-Process zebar -EA SilentlyContinue | Stop-Process -Force; exit 0" >/dev/null 2>&1; then
+  :
+fi
+ZEBAR_EXE=""
+for candidate in \
+  "$WIN_HOME_UNIX/AppData/Local/Programs/glzr.io/Zebar/zebar.exe" \
+  "$WIN_HOME_UNIX/AppData/Local/Programs/zebar/zebar.exe" \
+  /mnt/c/Program\ Files/glzr.io/Zebar/zebar.exe
+do
+  if [[ -f "$candidate" ]]; then
+    ZEBAR_EXE="$candidate"
+    break
+  fi
+done
+if [[ -n "$ZEBAR_EXE" ]]; then
+  # Launch detached on the Windows side.
+  powershell.exe -NoProfile -Command "Start-Process -FilePath '$(wslpath -w "$ZEBAR_EXE")'" >/dev/null 2>&1 \
+    && echo "deploy-glazewm: started Zebar" \
+    || echo "deploy-glazewm: WARN: failed to start Zebar" >&2
+else
+  echo "deploy-glazewm: Zebar binary not found yet; it will start with GlazeWM after install-zebar"
 fi
 
 if [[ -x "$SRC_WRAPPER" ]]; then

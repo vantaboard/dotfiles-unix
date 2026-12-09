@@ -5,10 +5,14 @@
 # https://github.com/glzr-io/glazewm
 
 general:
-  # Hide ASUS ArmouryCrateKeyControl's empty MainWindow from the taskbar.
+  # Auto-hide Windows taskbar, clean ASUS MainWindow, launch Zebar status bar.
   startup_commands:
+    - 'shell-exec powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File %USERPROFILE%\\.local\\share\\glazewm\\hide-taskbar.ps1'
     - 'shell-exec powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File %USERPROFILE%\\.local\\share\\glazewm\\hide-armoury-taskbar.ps1'
-  shutdown_commands: []
+    - 'shell-exec %LOCALAPPDATA%\\Programs\\glzr.io\\Zebar\\zebar.exe'
+  shutdown_commands:
+    - 'shell-exec taskkill /IM zebar.exe /F'
+    - 'shell-exec powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File %USERPROFILE%\\.local\\share\\glazewm\\hide-taskbar.ps1 -Show'
   config_reload_commands: []
   focus_follows_cursor: false
   toggle_workspace_on_refocus: false
@@ -24,7 +28,8 @@ gaps:
   outer_gap:
     top: '10px'
     right: '10px'
-    bottom: '10px'
+    # Room for Zebar hipster-green bottom bar (26px) + small pad.
+    bottom: '32px'
     left: '10px'
   accordion_padding: '30px'
 

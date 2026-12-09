@@ -413,8 +413,8 @@ setup_catalog:
       category: windows_desktop
       label: GlazeWM
       default: false
-      description: i3/Sway-like tiling WM for Windows, built from PR #1481 (accordion + scratchpad + sticky) plus late #1480 fixes. WSL chezmoi apply deploys the config and build script into the Windows profile; run glazewm-build-patched (-Bootstrap once) to compile and install under %LOCALAPPDATA%\Programs\glazewm
-      config_paths: [dot_config/glazewm, dot_local/share/glazewm, dot_local/share/patches/glazewm-1480-late-fixes.patch]
+      description: i3/Sway-like tiling WM for Windows, built from PR #1481 (accordion + scratchpad + sticky) plus late #1480 fixes. Deploys Zebar (Waybar/SketchyBar stand-in, Hipster Green bottom bar), auto-hides the Windows taskbar, and copies configs into the Windows profile; run glazewm-build-patched (-Bootstrap once) to compile GlazeWM under %LOCALAPPDATA%\Programs\glazewm
+      config_paths: [dot_config/glazewm, dot_config/zebar, dot_local/share/glazewm, dot_local/share/patches/glazewm-1480-late-fixes.patch]
     dunst:
       category: desktop
       label: dunst notifications

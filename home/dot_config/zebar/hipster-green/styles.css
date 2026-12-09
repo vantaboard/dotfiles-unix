@@ -1,0 +1,147 @@
+/**
+ * Hipster Green status bar — matches waybar/sketchybar.
+ * Nerd Fonts: https://www.nerdfonts.com/cheat-sheet
+ */
+@import 'https://www.nerdfonts.com/assets/css/webfont.css';
+
+:root {
+  --bg: #0f0a05;
+  --fg: #84c137;
+  --fg-dim: #666666;
+  --fg-focus: #eeeeee;
+  --bg-focus: #083905;
+  --urgent-bg: #b6204a;
+  --urgent-fg: #e5e5e5;
+  --text-size: 12px;
+  --icon-size: 12px;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: 'FiraMono Nerd Font Mono', 'Cascadia Mono', ui-monospace, monospace;
+  font-size: var(--text-size);
+  color: var(--fg);
+  overflow: hidden;
+}
+
+div,
+span,
+p,
+button {
+  cursor: default;
+  user-select: none;
+}
+
+#root {
+  background: var(--bg);
+  border-top: 1px solid #1a140c;
+}
+
+i {
+  margin-right: 6px;
+  font-size: var(--icon-size);
+  color: var(--fg);
+}
+
+.app {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  height: 100%;
+  padding: 0 8px;
+}
+
+.left,
+.center,
+.right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.center {
+  justify-self: center;
+  color: var(--fg);
+}
+
+.right {
+  justify-self: end;
+}
+
+.workspaces {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+}
+
+.workspace {
+  background: var(--bg);
+  margin: 0;
+  padding: 0 6px;
+  color: var(--fg-dim);
+  border: none;
+  border-bottom: 3px solid var(--fg-dim);
+  border-radius: 0;
+  cursor: pointer;
+  line-height: 20px;
+}
+
+.workspace.displayed {
+  color: #86a83e;
+  background: #0c0804;
+}
+
+.workspace.focused,
+.workspace:hover {
+  color: var(--fg-focus);
+  background: var(--bg-focus);
+  border-bottom-color: var(--fg);
+}
+
+.binding-mode,
+.tiling-direction,
+.paused-button {
+  background: var(--urgent-bg);
+  color: var(--urgent-fg);
+  border-radius: 0;
+  line-height: 1;
+  padding: 3px 8px;
+  border: 0;
+  cursor: pointer;
+  margin-right: 4px;
+}
+
+.tiling-direction {
+  background: transparent;
+  color: var(--fg);
+  padding: 0 4px;
+}
+
+.network,
+.memory,
+.cpu,
+.battery {
+  margin-left: 12px;
+  color: var(--fg);
+}
+
+.cpu .high-usage {
+  color: #e50000;
+}
+
+.battery {
+  position: relative;
+}
+
+.battery .charging-icon {
+  position: absolute;
+  font-size: 7px;
+  left: -8px;
+  top: 3px;
+}
