@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# WSL entry point for the Windows GlazeWM patched build.
+# Forwards to glazewm-build-patched.ps1 via pwsh.exe / powershell.exe.
+#
+# Usage:
+#   glazewm-build-patched
+#   glazewm-build-patched -Bootstrap
+set -euo pipefail
+
+die() {
+  echo "glazewm-build-patched: $*" >&2
+  exit 1
+}
+
+[[ "$(uname -s)" == Linux* ]] || die "run from WSL (Linux)"
+if [[ -z "${WSL_DISTRO_NAME:-}${WSL_INTEROP:-}" ]] \
+  && ! { [[ -r /proc/version ]] && grep -qi microsoft /proc/version; }; then
+  die "WSL not detected"
+fi
+
+SCRIPT_WIN=""
+# Prefer the copy chezmoi deploys into the Windows profile (next to the patch).
+if command -v powershell.exe >/dev/null 2>&1; then
+  win_home="$(powershell.exe -NoProfile -Command '[Environment]::GetFolderPath("UserProfile")' 2>/dev/null | tr -d '\r')"
+  if [[ -n "$win_home" ]]; then
+    win_script="${win_home}\\.local\\share\\glazewm\\glazewm-build-patched.ps1"
+    if win_path="$(wslpath -u "$win_script" 2>/dev/null)" && [[ -f "$win_path" ]]; then
+      SCRIPT_WIN="$win_script"
+    fi
+  fi
+fi
+
+# Fall back to the WSL chezmoi target (may be a Linux path; convert for pwsh).
+if [[ -z "$SCRIPT_WIN" ]]; then
+  linux_script="${HOME}/.local/share/glazewm/glazewm-build-patched.ps1"
+  [[ -f "$linux_script" ]] || die "missing $linux_script (enable the glazewm feature and chezmoi apply)"
+  SCRIPT_WIN="$(wslpath -w "$linux_script")"
+fi
+
+ps=""
+if command -v pwsh.exe >/dev/null 2>&1; then
+  ps=pwsh.exe
+elif command -v powershell.exe >/dev/null 2>&1; then
+  ps=powershell.exe
+else
+  die "pwsh.exe / powershell.exe not found"
+fi
+
+exec "$ps" -NoProfile -ExecutionPolicy Bypass -File "$SCRIPT_WIN" "$@"
