@@ -151,6 +151,8 @@ glazewm-build-patched              # later rebuilds
 
 Chezmoi copies the config to `%USERPROFILE%\.glzr\glazewm\config.yaml` and the build script beside the patch under `%USERPROFILE%\.local\share\`. The binary installs to `%LOCALAPPDATA%\Programs\glazewm\` (no `ui_access`; elevated windows stay unmanaged). Rollback: delete that folder, or `winget install glzr-io.glazewm` for stock.
 
+Modifier is `lwin` (Sway Mod4). Deploy runs `setup-win-keys.ps1` (one UAC prompt) to set `DisableLockWorkstation=1` and make that value user-writable, so **Win+L** is free for focus-right; lock with **Win+Ctrl+Shift+K** (same as Sway `$mod+Ctrl+Shift+k`). Other Win chords GlazeWM binds (`Win+E`, `Win+R`, `Win+S`, `Win+1`…`8`) are taken by the WM while it is running. To restore stock Win+L locking, set that DWORD to `0` or remove it.
+
 ## Termux / Android
 
 On Termux, chezmoi reports `.chezmoi.os == "android"`. The Termux profile in [profile.termux.example.yaml](home/.chezmoidata/profile.termux.example.yaml) is **selected automatically** — no manual copy to `profile.yaml` required. Dotfile templates and git externals apply from that profile's `features:`; desktop/system run-scripts are Linux-only and no-op on Android. Package install uses the curated list in [packages.yaml](home/.chezmoidata/packages.yaml) (`packages.termux.pkg`), not the profile `packages:` array.

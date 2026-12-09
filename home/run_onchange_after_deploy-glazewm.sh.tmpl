@@ -15,6 +15,8 @@ set -euo pipefail
 
 # hash: {{ include "dot_config/glazewm/config.yaml.tmpl" | sha256sum }}
 # hash: {{ include "dot_local/share/glazewm/glazewm-build-patched.ps1" | sha256sum }}
+# hash: {{ include "dot_local/share/glazewm/lock-workstation.ps1" | sha256sum }}
+# hash: {{ include "dot_local/share/glazewm/setup-win-keys.ps1" | sha256sum }}
 # hash: {{ include "dot_local/share/patches/glazewm-1480-late-fixes.patch" | sha256sum }}
 
 if [[ "${CHEZMOI_CI:-}" == "1" || "${CHEZMOI_SKIP_GLAZEWM_DEPLOY:-}" == "1" ]]; then
@@ -36,11 +38,15 @@ WIN_HOME_UNIX="$(wslpath -u "$WIN_HOME")"
 
 SRC_CONFIG="{{ .chezmoi.homeDir }}/.config/glazewm/config.yaml"
 SRC_SCRIPT="{{ .chezmoi.homeDir }}/.local/share/glazewm/glazewm-build-patched.ps1"
+SRC_LOCK="{{ .chezmoi.homeDir }}/.local/share/glazewm/lock-workstation.ps1"
+SRC_WINKEYS="{{ .chezmoi.homeDir }}/.local/share/glazewm/setup-win-keys.ps1"
 SRC_PATCH="{{ .chezmoi.homeDir }}/.local/share/patches/glazewm-1480-late-fixes.patch"
 SRC_WRAPPER="{{ .chezmoi.homeDir }}/.local/bin/glazewm-build-patched"
 
 [[ -f "$SRC_CONFIG" ]] || die "missing $SRC_CONFIG (chezmoi apply first)"
 [[ -f "$SRC_SCRIPT" ]] || die "missing $SRC_SCRIPT"
+[[ -f "$SRC_LOCK" ]] || die "missing $SRC_LOCK"
+[[ -f "$SRC_WINKEYS" ]] || die "missing $SRC_WINKEYS"
 [[ -f "$SRC_PATCH" ]] || die "missing $SRC_PATCH"
 
 DEST_CONFIG_DIR="$WIN_HOME_UNIX/.glzr/glazewm"
@@ -50,11 +56,39 @@ DEST_PATCH_DIR="$WIN_HOME_UNIX/.local/share/patches"
 mkdir -p "$DEST_CONFIG_DIR" "$DEST_SHARE" "$DEST_PATCH_DIR"
 install -m 644 "$SRC_CONFIG" "$DEST_CONFIG_DIR/config.yaml"
 install -m 644 "$SRC_SCRIPT" "$DEST_SHARE/glazewm-build-patched.ps1"
+install -m 644 "$SRC_LOCK" "$DEST_SHARE/lock-workstation.ps1"
+install -m 644 "$SRC_WINKEYS" "$DEST_SHARE/setup-win-keys.ps1"
 install -m 644 "$SRC_PATCH" "$DEST_PATCH_DIR/glazewm-1480-late-fixes.patch"
 
 echo "deploy-glazewm: wrote $DEST_CONFIG_DIR/config.yaml"
 echo "deploy-glazewm: wrote $DEST_SHARE/glazewm-build-patched.ps1"
+echo "deploy-glazewm: wrote $DEST_SHARE/lock-workstation.ps1"
+echo "deploy-glazewm: wrote $DEST_SHARE/setup-win-keys.ps1"
 echo "deploy-glazewm: wrote $DEST_PATCH_DIR/glazewm-1480-late-fixes.patch"
+
+# Free Win+L for GlazeWM focus-right. Needs elevation once to create the
+# Policies\System key and grant the user ACL so lock-workstation.ps1 can
+# flip it without UAC. Skip if already set correctly.
+need_winkeys=1
+if powershell.exe -NoProfile -Command '
+$path = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\System"
+try {
+  $v = (Get-ItemProperty -Path $path -Name DisableLockWorkstation -EA Stop).DisableLockWorkstation
+  Set-ItemProperty -Path $path -Name DisableLockWorkstation -Value $v -Type DWord -EA Stop
+  if ($v -eq 1) { exit 0 } else { exit 2 }
+} catch { exit 1 }
+' >/dev/null 2>&1; then
+  need_winkeys=0
+  echo "deploy-glazewm: DisableLockWorkstation already=1 (writable)"
+fi
+if (( need_winkeys )); then
+  echo "deploy-glazewm: setting DisableLockWorkstation (UAC prompt)..."
+  DEST_WINKEYS_WIN="$(wslpath -w "$DEST_SHARE/setup-win-keys.ps1")"
+  powershell.exe -NoProfile -Command "
+\$p = Start-Process powershell.exe -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','$DEST_WINKEYS_WIN' -Verb RunAs -PassThru -Wait
+exit \$p.ExitCode
+" | tr -d '\r' || echo "deploy-glazewm: WARN: setup-win-keys failed; Win+L may still lock" >&2
+fi
 
 # Reload a running GlazeWM so keybinding/config edits take effect.
 CLI=""
