@@ -81,6 +81,8 @@ bash -n "${HOME_DIR}/dot_config/sketchybar/plugins/executable_aerospace.sh"
 echo "OK: ${HOME_DIR}/dot_config/sketchybar/plugins/executable_aerospace.sh"
 bash -n "${HOME_DIR}/dot_config/sketchybar/plugins/executable_aerospace-keepalive.sh"
 echo "OK: ${HOME_DIR}/dot_config/sketchybar/plugins/executable_aerospace-keepalive.sh"
+bash -n "${HOME_DIR}/dot_local/bin/executable_glazewm-build-patched"
+echo "OK: ${HOME_DIR}/dot_local/bin/executable_glazewm-build-patched"
 
 for script in \
   "${HOME_DIR}/dot_local/bin/executable_deploy-dotfiles" \

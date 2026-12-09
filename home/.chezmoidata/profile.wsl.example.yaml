@@ -44,6 +44,7 @@ profile_wsl_example:
     kanshi: false
     wayland_session: false
     wezterm: false
+    glazewm: false
     dunst: false
     rofi: false
     desktop_utils: false

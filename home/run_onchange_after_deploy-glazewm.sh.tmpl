@@ -1,0 +1,95 @@
+{{- $p := includeTemplate "profile.tpl" . | fromYaml -}}
+{{- $f := $p.features -}}
+{{- $kernel := "" -}}
+{{- if and (index .chezmoi "kernel") (index .chezmoi.kernel "osrelease") -}}
+{{-   $kernel = .chezmoi.kernel.osrelease -}}
+{{- end -}}
+{{- $wslEnv := or (env "WSL_DISTRO_NAME") (env "WSL_INTEROP") -}}
+{{- $kernelWSL := or (contains "microsoft" (lower $kernel)) (contains "wsl" (lower $kernel)) -}}
+{{- $isWSL := or $wslEnv $kernelWSL -}}
+{{- if and $isWSL (index $f "glazewm") -}}
+#!/bin/bash
+# Deploy GlazeWM config + build script into the Windows user profile.
+# Re-runs when the config, build script, or late-fixes patch change.
+set -euo pipefail
+
+# hash: {{ include "dot_config/glazewm/config.yaml.tmpl" | sha256sum }}
+# hash: {{ include "dot_local/share/glazewm/glazewm-build-patched.ps1" | sha256sum }}
+# hash: {{ include "dot_local/share/patches/glazewm-1480-late-fixes.patch" | sha256sum }}
+
+if [[ "${CHEZMOI_CI:-}" == "1" || "${CHEZMOI_SKIP_GLAZEWM_DEPLOY:-}" == "1" ]]; then
+  echo "CHEZMOI_CI / CHEZMOI_SKIP_GLAZEWM_DEPLOY set; skipping GlazeWM Windows deploy"
+  exit 0
+fi
+
+die() {
+  echo "deploy-glazewm: $*" >&2
+  exit 1
+}
+
+command -v powershell.exe >/dev/null 2>&1 || die "powershell.exe not found"
+command -v wslpath >/dev/null 2>&1 || die "wslpath not found"
+
+WIN_HOME="$(powershell.exe -NoProfile -Command '[Environment]::GetFolderPath("UserProfile")' | tr -d '\r')"
+[[ -n "$WIN_HOME" ]] || die "could not resolve Windows user profile"
+WIN_HOME_UNIX="$(wslpath -u "$WIN_HOME")"
+
+SRC_CONFIG="{{ .chezmoi.homeDir }}/.config/glazewm/config.yaml"
+SRC_SCRIPT="{{ .chezmoi.homeDir }}/.local/share/glazewm/glazewm-build-patched.ps1"
+SRC_PATCH="{{ .chezmoi.homeDir }}/.local/share/patches/glazewm-1480-late-fixes.patch"
+SRC_WRAPPER="{{ .chezmoi.homeDir }}/.local/bin/glazewm-build-patched"
+
+[[ -f "$SRC_CONFIG" ]] || die "missing $SRC_CONFIG (chezmoi apply first)"
+[[ -f "$SRC_SCRIPT" ]] || die "missing $SRC_SCRIPT"
+[[ -f "$SRC_PATCH" ]] || die "missing $SRC_PATCH"
+
+DEST_CONFIG_DIR="$WIN_HOME_UNIX/.glzr/glazewm"
+DEST_SHARE="$WIN_HOME_UNIX/.local/share/glazewm"
+DEST_PATCH_DIR="$WIN_HOME_UNIX/.local/share/patches"
+
+mkdir -p "$DEST_CONFIG_DIR" "$DEST_SHARE" "$DEST_PATCH_DIR"
+install -m 644 "$SRC_CONFIG" "$DEST_CONFIG_DIR/config.yaml"
+install -m 644 "$SRC_SCRIPT" "$DEST_SHARE/glazewm-build-patched.ps1"
+install -m 644 "$SRC_PATCH" "$DEST_PATCH_DIR/glazewm-1480-late-fixes.patch"
+
+echo "deploy-glazewm: wrote $DEST_CONFIG_DIR/config.yaml"
+echo "deploy-glazewm: wrote $DEST_SHARE/glazewm-build-patched.ps1"
+echo "deploy-glazewm: wrote $DEST_PATCH_DIR/glazewm-1480-late-fixes.patch"
+
+# Reload a running GlazeWM so keybinding/config edits take effect.
+CLI=""
+for candidate in \
+  "$WIN_HOME_UNIX/AppData/Local/Programs/glazewm/cli/glazewm.exe" \
+  /mnt/c/Users/*/AppData/Local/Programs/glazewm/cli/glazewm.exe
+do
+  # shellcheck disable=SC2086
+  for path in $candidate; do
+    if [[ -x "$path" ]]; then
+      CLI="$path"
+      break 2
+    fi
+  done
+done
+
+if [[ -n "$CLI" ]]; then
+  if "$CLI" query monitors >/dev/null 2>&1; then
+    if "$CLI" command wm-reload-config >/dev/null 2>&1; then
+      echo "deploy-glazewm: reloaded running GlazeWM config"
+    else
+      echo "deploy-glazewm: WARN: wm-reload-config failed" >&2
+    fi
+  else
+    echo "deploy-glazewm: GlazeWM installed but not answering; start it after glazewm-build-patched"
+  fi
+else
+  echo "deploy-glazewm: GlazeWM not installed yet; run: glazewm-build-patched -Bootstrap"
+fi
+
+if [[ -x "$SRC_WRAPPER" ]]; then
+  echo "deploy-glazewm: build with: $SRC_WRAPPER"
+fi
+{{- else -}}
+#!/bin/bash
+# GlazeWM deploy skipped (not WSL or glazewm feature off).
+exit 0
+{{- end -}}

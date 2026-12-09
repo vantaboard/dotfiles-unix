@@ -75,6 +75,12 @@ dot_config/sketchybar
 dot_config/linearmouse
 Library/LaunchAgents/com.dotfiles.linearmouse.plist
 {{- end }}
+{{- if not (index $f "glazewm") }}
+dot_config/glazewm
+dot_local/share/glazewm
+dot_local/bin/executable_glazewm-build-patched
+dot_local/share/patches/glazewm-1480-late-fixes.patch
+{{- end }}
 {{- if not (index $f "chrome_personal") }}
 Applications/Chrome Personal.app
 Applications/Chrome Personal.app/**

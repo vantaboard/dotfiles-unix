@@ -134,6 +134,21 @@ The setup wizard needs Bash 4+ (`brew install bash`). On a recommended or `--yes
 
 WSL is detected from `WSL_DISTRO_NAME` / `WSL_INTEROP` or `microsoft` in `/proc/version`. The [WSL profile](home/.chezmoidata/profile.wsl.example.yaml) keeps CLI apt tools and turns off Sway, Wayland session helpers, GDM (`sway_session`), `wl-clipboard`, and display-session deploy. The wizard prints the same recommendation and defaults those features off.
 
+### GlazeWM (Windows tiling WM)
+
+Optional `glazewm` feature (WSL only; off by default). Enables an i3/Sway-like tiling window manager on the Windows host, built from [PR #1481](https://github.com/glzr-io/glazewm/pull/1481) (accordion + scratchpad + sticky) plus late [#1480](https://github.com/glzr-io/glazewm/pull/1480) accordion fixes.
+
+```bash
+# In home/.chezmoidata/profile.yaml (or profile-host.yaml):
+#   features:
+#     glazewm: true
+chezmoi apply
+glazewm-build-patched -Bootstrap   # once: Git, Rust nightly, VS Build Tools
+glazewm-build-patched              # later rebuilds
+```
+
+Chezmoi copies the config to `%USERPROFILE%\.glzr\glazewm\config.yaml` and the build script beside the patch under `%USERPROFILE%\.local\share\`. The binary installs to `%LOCALAPPDATA%\Programs\glazewm\` (no `ui_access`; elevated windows stay unmanaged). Rollback: delete that folder, or `winget install glzr-io.glazewm` for stock.
+
 ## Termux / Android
 
 On Termux, chezmoi reports `.chezmoi.os == "android"`. The Termux profile in [profile.termux.example.yaml](home/.chezmoidata/profile.termux.example.yaml) is **selected automatically** — no manual copy to `profile.yaml` required. Dotfile templates and git externals apply from that profile's `features:`; desktop/system run-scripts are Linux-only and no-op on Android. Package install uses the curated list in [packages.yaml](home/.chezmoidata/packages.yaml) (`packages.termux.pkg`), not the profile `packages:` array.

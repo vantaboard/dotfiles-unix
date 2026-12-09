@@ -85,4 +85,8 @@
 {{-     $p = mergeOverwrite $p (dict "system_deploy" $filteredDeploy) -}}
 {{-   end -}}
 {{- end -}}
+{{- /* GlazeWM is WSL-managed Windows desktop only. */ -}}
+{{- if not $isWSL -}}
+{{- $p = mergeOverwrite $p (dict "features" (mergeOverwrite $p.features (dict "glazewm" false))) -}}
+{{- end -}}
 {{- $p | toYaml -}}

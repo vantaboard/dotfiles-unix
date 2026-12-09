@@ -22,6 +22,10 @@ setup_catalog:
       label: macOS desktop
       description: AeroSpace, SketchyBar, Karabiner-Elements, LinearMouse (macOS only)
       default: false
+    - id: windows_desktop
+      label: Windows desktop
+      description: GlazeWM tiling WM (WSL-managed Windows host only)
+      default: false
     - id: dev
       label: Development
       description: Neovim, gh, glab, doctl, docker, clang
@@ -405,6 +409,12 @@ setup_catalog:
       requires: [aerospace]
       description: Status bar (Waybar stand-in); FelixKratz/formulae sketchybar + AeroSpace workspaces. Each monitor shows only the workspaces on that screen
       config_paths: [dot_config/sketchybar]
+    glazewm:
+      category: windows_desktop
+      label: GlazeWM
+      default: false
+      description: i3/Sway-like tiling WM for Windows, built from PR #1481 (accordion + scratchpad + sticky) plus late #1480 fixes. WSL chezmoi apply deploys the config and build script into the Windows profile; run glazewm-build-patched (-Bootstrap once) to compile and install under %LOCALAPPDATA%\Programs\glazewm
+      config_paths: [dot_config/glazewm, dot_local/share/glazewm, dot_local/share/patches/glazewm-1480-late-fixes.patch]
     dunst:
       category: desktop
       label: dunst notifications
