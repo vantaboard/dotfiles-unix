@@ -224,7 +224,9 @@ function Build-Release {
   Push-Location $SrcDir
   try {
     $env:VERSION_NUMBER = $VersionNumber
-    & cargo "+$PinnedNightly" build --locked --release --target $RustTarget
+    # default-members are only wm + wm-cli; watcher is a separate package.
+    & cargo "+$PinnedNightly" build --locked --release --target $RustTarget `
+      -p wm -p wm-cli -p wm-watcher
     if ($LASTEXITCODE -ne 0) {
       Die "cargo build failed with exit $LASTEXITCODE"
     }
