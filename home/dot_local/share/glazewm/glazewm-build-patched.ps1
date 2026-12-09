@@ -68,37 +68,42 @@ Run chezmoi apply with the glazewm feature enabled, or copy the patch next to th
 "@
 }
 
+function Find-VcVars64 {
+  $candidates = @()
+  $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+  if (Test-Path -LiteralPath $vswhere) {
+    $installPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null
+    if ($installPath) {
+      $candidates += (Join-Path $installPath 'VC\Auxiliary\Build\vcvars64.bat')
+    }
+    # Incomplete installs leave vswhere empty but the files on disk.
+    $all = & $vswhere -products * -property installationPath 2>$null
+    foreach ($p in @($all)) {
+      if ($p) { $candidates += (Join-Path $p 'VC\Auxiliary\Build\vcvars64.bat') }
+    }
+  }
+  $candidates += (Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat')
+  $candidates += (Join-Path $env:ProgramFiles 'Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat')
+  foreach ($c in $candidates) {
+    if ($c -and (Test-Path -LiteralPath $c)) { return $c }
+  }
+  return $null
+}
+
 function Test-MsvcLinker {
   if (Get-Command link.exe -ErrorAction SilentlyContinue) {
     return $true
   }
-  $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-  if (-not (Test-Path -LiteralPath $vswhere)) {
-    return $false
-  }
-  $installPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null
-  if (-not $installPath) {
-    return $false
-  }
-  $vars = Join-Path $installPath 'VC\Auxiliary\Build\vcvars64.bat'
-  return (Test-Path -LiteralPath $vars)
+  return [bool](Find-VcVars64)
 }
 
 function Import-VcVars {
   if (Get-Command link.exe -ErrorAction SilentlyContinue) {
     return
   }
-  $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-  if (-not (Test-Path -LiteralPath $vswhere)) {
-    Die 'MSVC Build Tools not found (vswhere missing)'
-  }
-  $installPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-  if (-not $installPath) {
-    Die 'MSVC VC Tools workload not found'
-  }
-  $vars = Join-Path $installPath 'VC\Auxiliary\Build\vcvars64.bat'
-  if (-not (Test-Path -LiteralPath $vars)) {
-    Die "vcvars64.bat missing at $vars"
+  $vars = Find-VcVars64
+  if (-not $vars) {
+    Die 'MSVC Build Tools not found (no vcvars64.bat)'
   }
   Write-Step "import MSVC env from $vars"
   $cmd = "`"$vars`" >nul && set"
@@ -122,8 +127,23 @@ function Install-Toolchain {
   winget install --id Git.Git -e --accept-source-agreements --accept-package-agreements --disable-interactivity
   Write-Step 'bootstrap: Rustlang.Rustup'
   winget install --id Rustlang.Rustup -e --accept-source-agreements --accept-package-agreements --disable-interactivity
-  Write-Step 'bootstrap: Visual Studio 2022 Build Tools (VCTools) — admin prompt, several GB'
-  winget install --id Microsoft.VisualStudio.2022.BuildTools -e --accept-source-agreements --accept-package-agreements --disable-interactivity --override '--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended'
+  # Minimal MSVC + Windows SDK only. Do NOT pass --includeRecommended: that
+  # pulls VC++ redistributables and fails hard when an older x86 Additional
+  # Runtime's Package Cache MSI is missing (ERROR_INSTALL_SOURCE_ABSENT).
+  Write-Step 'bootstrap: Visual Studio 2022 Build Tools (MSVC + Win11 SDK) — admin prompt, several GB'
+  $bt = Join-Path $env:TEMP 'vs_BuildTools.exe'
+  if (-not (Test-Path -LiteralPath $bt)) {
+    Invoke-WebRequest -Uri 'https://aka.ms/vs/17/release/vs_BuildTools.exe' -OutFile $bt
+  }
+  $args = @(
+    '--passive', '--wait', '--norestart',
+    '--add', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64',
+    '--add', 'Microsoft.VisualStudio.Component.Windows11SDK.22621'
+  )
+  $p = Start-Process -FilePath $bt -ArgumentList $args -Verb RunAs -PassThru -Wait
+  if ($p.ExitCode -ne 0 -and $null -ne $p.ExitCode) {
+    Write-Host "WARN: Build Tools installer exit $($p.ExitCode); continuing if MSVC is present"
+  }
   Refresh-Path
 }
 
@@ -148,9 +168,9 @@ Or re-run with -Bootstrap.
   }
   if (-not (Test-MsvcLinker)) {
     Die @"
-MSVC linker / VC Tools not found. Install with:
-  winget install Microsoft.VisualStudio.2022.BuildTools --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
-Or re-run with -Bootstrap.
+MSVC linker / VC Tools not found. Re-run with -Bootstrap (installs MSVC + Win11 SDK only; skips redistributables).
+Or install manually:
+  vs_BuildTools.exe --passive --wait --add Microsoft.VisualStudio.Component.VC.Tools.x86.x64 --add Microsoft.VisualStudio.Component.Windows11SDK.22621
 "@
   }
 }

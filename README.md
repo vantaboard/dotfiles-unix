@@ -143,9 +143,11 @@ Optional `glazewm` feature (WSL only; off by default). Enables an i3/Sway-like t
 #   features:
 #     glazewm: true
 chezmoi apply
-glazewm-build-patched -Bootstrap   # once: Git, Rust nightly, VS Build Tools
+glazewm-build-patched -Bootstrap   # once: Git, Rust nightly, MSVC + Win11 SDK
 glazewm-build-patched              # later rebuilds
 ```
+
+`-Bootstrap` installs MSVC and the Windows SDK only (no VC++ redistributables). A full VCTools workload with `--includeRecommended` can fail with a missing `vc_runtimeAdditional_x86.msi` when an older redistributable's Package Cache entry was cleaned up.
 
 Chezmoi copies the config to `%USERPROFILE%\.glzr\glazewm\config.yaml` and the build script beside the patch under `%USERPROFILE%\.local\share\`. The binary installs to `%LOCALAPPDATA%\Programs\glazewm\` (no `ui_access`; elevated windows stay unmanaged). Rollback: delete that folder, or `winget install glzr-io.glazewm` for stock.
 
