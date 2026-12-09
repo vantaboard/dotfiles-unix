@@ -277,7 +277,7 @@ keybindings:
   # Lock (Sway $mod+Ctrl+Shift+k). Win+L is free for focus-right after
   # DisableLockWorkstation is set by deploy-glazewm; this script flips the
   # policy off, locks, then turns it back on when the session unlocks.
-  - commands: ['shell-exec powershell -NoProfile -ExecutionPolicy Bypass -File %USERPROFILE%\\.local\\share\\glazewm\\lock-workstation.ps1']
+  - commands: ['shell-exec powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File %USERPROFILE%\\.local\\share\\glazewm\\lock-workstation.ps1']
     bindings: ['lwin+ctrl+shift+k']
 
   - commands: ['wm-toggle-pause']
