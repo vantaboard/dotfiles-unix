@@ -86,19 +86,26 @@
             <div className="left">
               {output.glazewm && (
                 <div className="workspaces">
-                  {output.glazewm.currentWorkspaces.map(workspace => (
-                    <button
-                      className={`workspace ${workspace.hasFocus && 'focused'} ${workspace.isDisplayed && 'displayed'}`}
-                      onClick={() =>
-                        output.glazewm.runCommand(
-                          `focus --workspace ${workspace.name}`,
-                        )
-                      }
-                      key={workspace.name}
-                    >
-                      {workspace.displayName ?? workspace.name}
-                    </button>
-                  ))}
+                  {output.glazewm.currentWorkspaces
+                    .filter(
+                      workspace =>
+                        workspace.hasFocus ||
+                        workspace.isDisplayed ||
+                        (workspace.children?.length ?? 0) > 0,
+                    )
+                    .map(workspace => (
+                      <button
+                        className={`workspace ${workspace.hasFocus && 'focused'} ${workspace.isDisplayed && 'displayed'}`}
+                        onClick={() =>
+                          output.glazewm.runCommand(
+                            `focus --workspace ${workspace.name}`,
+                          )
+                        }
+                        key={workspace.name}
+                      >
+                        {workspace.displayName ?? workspace.name}
+                      </button>
+                    ))}
                 </div>
               )}
               {output.glazewm?.bindingModes?.map(bindingMode => (
