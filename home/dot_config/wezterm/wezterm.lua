@@ -89,10 +89,12 @@ config.term = "wezterm"
 local act = wezterm.action
 config.keys = {
   -- Control is swapped with Command, so these are the physical Ctrl chords.
-  -- Ctrl+C interrupts; Ctrl+Shift+C copies. Ctrl+R is reverse history search
-  -- (the default SUPER+R reloads the config). Ctrl+D and Ctrl+U are Neovim's
-  -- half-page motions. Ctrl+W is Neovim's window prefix (the default SUPER+W
-  -- closes the tab). Unbound Super chords never reach the terminal.
+  -- Ctrl+C interrupts; Ctrl+Shift+C copies. Ctrl+V is the control character
+  -- (visual block in Neovim, quoted-insert in the shell); Ctrl+Shift+V pastes.
+  -- Ctrl+R is reverse history search (the default SUPER+R reloads the config).
+  -- Ctrl+D and Ctrl+U are Neovim's half-page motions. Ctrl+W is Neovim's
+  -- window prefix (the default SUPER+W closes the tab). Unbound Super chords
+  -- never reach the terminal.
   {
     key = "c",
     mods = "SUPER",
@@ -122,6 +124,16 @@ config.keys = {
     key = "c",
     mods = "SUPER|SHIFT",
     action = act.CopyTo("Clipboard"),
+  },
+  {
+    key = "v",
+    mods = "SUPER",
+    action = act.SendString("\x16"),
+  },
+  {
+    key = "v",
+    mods = "SUPER|SHIFT",
+    action = act.PasteFrom("Clipboard"),
   },
   -- Karabiner turns a bare Home/End into Command+Left/Right, and Page Up/Down
   -- into Command+Up/Down. Physical Ctrl+Arrows are already Option+Arrows

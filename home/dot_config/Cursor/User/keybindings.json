@@ -109,5 +109,49 @@
     "command": "vscode-neovim.send-cmdline",
     "args": "<C-u>",
     "when": "neovim.init && neovim.mode == cmdline"
+  },
+  {
+    "key": "cmd+v",
+    "command": "-workbench.action.terminal.paste",
+    "when": "terminalFocus"
+  },
+  {
+    "key": "cmd+v",
+    "command": "workbench.action.terminal.sendSequence",
+    "args": { "text": "\u0016" },
+    "when": "terminalFocus"
+  },
+  {
+    "key": "cmd+shift+v",
+    "command": "workbench.action.terminal.paste",
+    "when": "terminalFocus"
+  },
+  {
+    "key": "cmd+v",
+    "command": "-editor.action.clipboardPasteAction",
+    "when": "editorTextFocus && neovim.init"
+  },
+  {
+    "key": "cmd+v",
+    "command": "vscode-neovim.send",
+    "args": "<C-v>",
+    "when": "editorTextFocus && neovim.init && neovim.mode != insert"
+  },
+  {
+    "key": "cmd+v",
+    "command": "vscode-neovim.send",
+    "args": "<C-v>",
+    "when": "editorTextFocus && neovim.init && neovim.mode == insert"
+  },
+  {
+    "key": "cmd+v",
+    "command": "vscode-neovim.send-cmdline",
+    "args": "<C-v>",
+    "when": "neovim.init && neovim.mode == cmdline"
+  },
+  {
+    "key": "cmd+shift+v",
+    "command": "editor.action.clipboardPasteAction",
+    "when": "editorTextFocus && neovim.init && !terminalFocus"
   }
 ]
