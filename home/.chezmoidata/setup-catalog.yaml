@@ -382,7 +382,7 @@ setup_catalog:
       category: macos_desktop
       label: Karabiner-Elements
       default: false
-      description: Keyboard customizer; brew cask karabiner-elements. chezmoi apply upgrades the cask when Homebrew reports it outdated and runs Karabiner-VirtualHIDDevice-Manager forceActivate when the virtual keyboard is not loaded. Control and Command are swapped, except Ctrl+Tab cycles tabs and Command+Tab switches apps. In Cursor, Ctrl+Shift+` stays Control so it opens a terminal. Ctrl+Arrow moves by word (Option+Arrow). Caps Lock is Escape, Left Command+hjkl are arrows, Command+Ctrl+H/L move by word, Option+D opens Spotlight, Option+Shift+Q quits the focused app. Tap Command for compose mode, then --- is an em dash.
+      description: Keyboard customizer; brew cask karabiner-elements. chezmoi apply upgrades the cask when Homebrew reports it outdated and runs Karabiner-VirtualHIDDevice-Manager forceActivate when the virtual keyboard is not loaded. Control and Command are swapped, except Ctrl+Tab cycles tabs and Command+Tab switches apps. In Cursor, Ctrl+Shift+` stays Control so it opens a terminal. Ctrl+Shift+Option+S sleeps the Mac. Ctrl+Arrow moves by word (Option+Arrow). Caps Lock is Escape, Left Command+hjkl are arrows, Command+Ctrl+H/L move by word, Option+D opens Spotlight, Option+Shift+Q quits the focused app. Tap Command for compose mode, then --- is an em dash.
       config_paths: [dot_config/karabiner]
     aerospace:
       category: macos_desktop

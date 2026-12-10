@@ -79,6 +79,32 @@
                         ]
                     },
                     {
+                        "description": "Ctrl+Shift+Option+S sleeps the Mac. Control is Command after the swap, so match command.",
+                        "manipulators": [
+                            {
+                                "type": "basic",
+                                "from": {
+                                    "key_code": "s",
+                                    "modifiers": {
+                                        "mandatory": [
+                                            "command",
+                                            "option",
+                                            "shift"
+                                        ],
+                                        "optional": [
+                                            "caps_lock"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "shell_command": "/usr/bin/pmset sleepnow"
+                                    }
+                                ]
+                            }
+                        ]
+                    },
+                    {
                         "description": "Tap Command to enter compose mode, then type --- for an em dash.",
                         "manipulators": [
                             {
