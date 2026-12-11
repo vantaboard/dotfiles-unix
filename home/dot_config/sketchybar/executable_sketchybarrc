@@ -96,6 +96,18 @@ sketchybar --add item battery right \
     script="${PLUGIN_DIR}/battery.sh" \
     label.color="$FG"
 
+sketchybar --add item memory right \
+  --set memory \
+    update_freq=10 \
+    script="${PLUGIN_DIR}/memory.sh" \
+    label.color="$FG"
+
+sketchybar --add item cpu right \
+  --set cpu \
+    update_freq=5 \
+    script="${PLUGIN_DIR}/cpu.sh" \
+    label.color="$FG"
+
 sketchybar --add item clock right \
   --set clock \
     update_freq=10 \
