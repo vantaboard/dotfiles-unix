@@ -70,7 +70,7 @@ if command -v aerospace >/dev/null 2>&1; then
     --set spaces.watcher \
       drawing=on \
       updates=on \
-      update_freq=0 \
+      update_freq=5 \
       label.drawing=off \
       icon.drawing=off \
       background.drawing=off \

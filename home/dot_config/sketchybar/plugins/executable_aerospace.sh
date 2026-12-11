@@ -6,8 +6,8 @@
 # Mod+number stack layouts. Placement is cached. A full query runs at bar
 # startup and when a window or workspace moves (aerospace_bar_refresh).
 # A new window marks its workspace occupied from the subscribe event. That
-# does not call aerospace. A workspace whose last window closed stays listed
-# until the next full query.
+# does not call aerospace. Routine ticks refresh occupancy when idle so a
+# workspace whose last window closed is dropped.
 #
 # Cache lines: workspace|display|occupied|visible
 # display is the NSScreen index AeroSpace reports, which matches SketchyBar.
@@ -319,6 +319,17 @@ main() {
     aerospace_window_detected)
       mark_occupied "${WORKSPACE:-}"
       exit 0
+      ;;
+    routine)
+      # Skip right after a workspace hop so a poll cannot bounce it.
+      if [[ -f "$WANTED" ]]; then
+        local now mtime
+        now=$(date +%s)
+        mtime=$(stat -c %Y "$WANTED" 2>/dev/null || stat -f %m "$WANTED" 2>/dev/null || echo 0)
+        if ((now - mtime < 2)); then
+          exit 0
+        fi
+      fi
       ;;
   esac
   full_refresh

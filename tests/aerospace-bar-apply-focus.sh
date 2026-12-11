@@ -155,4 +155,17 @@ SENDER=aerospace_window_detected WORKSPACE=5 bash "$plugin"
 aero_after="$(wc -l <"$AERO_LOG" | tr -d ' ')"
 assert_eq "occupied workspace does not query" "$aero_after" "$aero_before"
 
+# Routine tick right after a hop does not query aerospace.
+touch "${tmpdir}/cache/aerospace-bar/wanted"
+aero_before="$(wc -l <"$AERO_LOG" | tr -d ' ')"
+SENDER=routine bash "$plugin"
+aero_after="$(wc -l <"$AERO_LOG" | tr -d ' ')"
+assert_eq "routine skips right after hop" "$aero_after" "$aero_before"
+
+# Routine tick when idle refreshes and drops an empty non-visible workspace.
+printf '1|2|1|1\n2|1|1|1\n3|1|1|0\n5|1|1|0\n' >"${tmpdir}/cache/aerospace-bar/placement"
+touch -t 202001010000 "${tmpdir}/cache/aerospace-bar/wanted"
+SENDER=routine bash "$plugin"
+assert_eq "routine drops empty workspace 3" "$(awk -F'|' '$1==3 { print $3 }' "${tmpdir}/cache/aerospace-bar/placement")" "0"
+
 printf 'OK aerospace bar focus\n'
