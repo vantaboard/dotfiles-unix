@@ -86,6 +86,7 @@ fi
 sketchybar --add item volume right \
   --set volume \
     update_freq=0 \
+    icon.padding_right=8 \
     script="${PLUGIN_DIR}/volume.sh" \
     label.color="$FG" \
   --subscribe volume volume_change
@@ -93,6 +94,7 @@ sketchybar --add item volume right \
 sketchybar --add item battery right \
   --set battery \
     update_freq=30 \
+    icon.padding_right=8 \
     script="${PLUGIN_DIR}/battery.sh" \
     label.color="$FG"
 
