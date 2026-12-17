@@ -224,7 +224,7 @@ diff --git a/Sources/AppBundle/focusCache.swift b/Sources/AppBundle/focusCache.s
 index 1111111..2222222 100644
 --- a/Sources/AppBundle/focusCache.swift
 +++ b/Sources/AppBundle/focusCache.swift
-@@ -1,15 +1,39 @@
+@@ -1,15 +1,36 @@
  @MainActor private var lastKnownNativeFocusedWindowId: UInt32? = nil
 +// App that still owns the macOS key window after AeroSpace has moved on.
 +// One window id is not enough: an app's main window and a companion window
@@ -246,9 +246,6 @@ index 1111111..2222222 100644
 +    if nativeFocused?.parent is MacosPopupWindowsContainer { return }
 +    // A floating window must not pull focus off the window a directional move just reached.
 +    if nativeFocused?.parent is FloatingWindowsContainer { return }
-+    // A key window on a workspace that is not showing must not switch workspaces.
-+    // That is an app whose other window lives elsewhere taking focus at the end of a walk.
-+    if nativeFocused?.nodeWorkspace?.isVisible == false { return }
 +    let nativeId = nativeFocused?.windowId
 +    if nativeId == focus.windowOrNil?.windowId {
 +        lastKnownNativeFocusedWindowId = nativeId
